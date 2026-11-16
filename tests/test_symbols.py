@@ -35,6 +35,25 @@ class SymbolTests(unittest.TestCase):
         self.assertNotIn("+/-", symbols)
         self.assertEqual(symbols["approximately_equal_to"], "≈")
 
+    def test_planetary_symbols(self):
+        expected = {
+            "planet_mercury": "☿",
+            "planet_venus": "♀",
+            "planet_earth": "♁",
+            "planet_mars": "♂",
+            "planet_jupiter": "♃",
+            "planet_saturn": "♄",
+            "planet_uranus": "♅",
+            "planet_neptune": "♆",
+            "planet_pluto": "♇",
+        }
+
+        for name, value in expected.items():
+            with self.subTest(name=name):
+                self.assertEqual(symbols[name], value)
+
+        self.assertEqual(dict(search("planet_")), expected)
+
 
 if __name__ == "__main__":
     unittest.main()

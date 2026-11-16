@@ -63,6 +63,8 @@ from labplotlib import line_plot
 fig = line_plot([0, 1, 2], [1, 3, 5], xlabel="Time (s)", ylabel="Distance (m)")
 ```
 
+![Sample line plot](plotting_samples/line_plot.png)
+
 ## `scatter_plot`
 
 ```text
@@ -95,6 +97,8 @@ from labplotlib import scatter_plot
 fig = scatter_plot([0, 1, 2], [1, 3, 5], c=[20, 25, 30], cmap="flare",
                    colorbar=True, colorbar_label="Temperature (°C)")
 ```
+
+![Sample scatter plot with points coloured by a third variable](plotting_samples/scatter_plot.png)
 
 ## `scatter_with_fit`
 
@@ -140,6 +144,8 @@ fig, ax = plt.subplots()
 scatter_with_fit([0, 1, 2], [1, 3, 5], ax=ax, label="run 1")
 scatter_with_fit([0, 1, 2], [2, 4, 7], ax=ax, label="run 2")
 ```
+
+![Sample scatter plot with a fitted line, error bars, and fit statistics](plotting_samples/scatter_with_fit.png)
 
 ## `scatter_with_bands`
 
@@ -190,6 +196,8 @@ ax.set_xlim(0, 0.26)
 ax.legend()
 ```
 
+![Sample linear fit with confidence and prediction bands](plotting_samples/scatter_with_bands.png)
+
 The function returns a `Figure` and accepts existing `ax`, styling, error bar,
 and saving options as in [`scatter_with_fit`](#scatter_with_fit).
 
@@ -226,6 +234,8 @@ distance = Measurement([1, 3, 5], [0.1, 0.2, 0.1])
 fig = errorbar_plot([0, 1, 2], distance, xlabel="Time (s)")
 ```
 
+![Sample observations with error bars](plotting_samples/errorbar_plot.png)
+
 ## `scatter_with_residuals`
 
 ```text
@@ -254,6 +264,8 @@ from labplotlib import scatter_with_residuals
 fig = scatter_with_residuals([0, 1, 2], [1.1, 2.9, 5.2], yerr=0.2,
                              xlabel="Time (s)", ylabel="Distance (m)")
 ```
+
+![Sample fitted data with a residuals panel](plotting_samples/scatter_with_residuals.png)
 
 ## `bode_plot`
 
@@ -291,3 +303,5 @@ vout_over_vin = Measurement(1 / np.sqrt(1 + (f / 500) ** 2), 0.01)
 phase = -np.degrees(np.arctan(f / 500))
 fig = bode_plot(f, vout_over_vin, phase, title="RC low-pass filter")
 ```
+
+![Sample Bode plot with gain and phase](plotting_samples/bode_plot.png)

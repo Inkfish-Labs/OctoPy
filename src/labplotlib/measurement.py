@@ -5,6 +5,8 @@ from typing import Any, Literal, Optional, Union
 
 import numpy as np
 
+from .dimensions import Unit, dimensionless
+
 Numeric = Union[float, np.ndarray]
 
 _SI_PREFIXES = {
@@ -104,7 +106,7 @@ class Measurement:
 
     value: Any
     uncertainty: Optional[Any] = None
-    unit: Optional[str] = None
+    unit: Optional[Union[str, Unit]] = None
     prefix: Optional[str] = None
 
     def __post_init__(self) -> None:
@@ -122,12 +124,17 @@ class Measurement:
             uncertainty.setflags(write=False)
             object.__setattr__(self, "uncertainty", uncertainty)
         if self.unit is not None:
-            if not isinstance(self.unit, str) or not self.unit.strip():
-                raise ValueError("unit must be a non-empty string")
-            object.__setattr__(self, "unit", self.unit.strip())
+            if isinstance(self.unit, str):
+                if not self.unit.strip():
+                    raise ValueError("unit must be a non-empty string")
+                object.__setattr__(self, "unit", self.unit.strip())
+            elif not isinstance(self.unit, Unit):
+                raise ValueError("unit must be a Unit, a non-empty string, or None")
         if self.prefix is not None:
             if self.unit is None:
                 raise ValueError("prefix requires a unit")
+            if isinstance(self.unit, Unit):
+                raise ValueError("SI prefixes are not supported for dimensional Unit objects")
             if not _valid_prefix(self.prefix):
                 raise ValueError(f"unsupported SI prefix: {self.prefix}")
 
@@ -203,7 +210,9 @@ class Measurement:
         return Measurement(result.value, uncertainty, unit=self.unit, prefix=self.prefix)
 
     def _binary(self, other: Any, operation: str) -> "Measurement":
-        other = other if isinstance(other, Measurement) else Measurement(other)
+        if not isinstance(other, Measurement):
+            other_unit = getattr(other, "unit", None)
+            other = Measurement(other, unit=other_unit if isinstance(other_unit, Unit) else None)
         a, b = self.value, other.value
         if operation == "add":
             result, da, db = a + b, 1, 1
@@ -220,7 +229,23 @@ class Measurement:
             terms.append((da * self.uncertainty) ** 2)
         if other.uncertainty is not None:
             terms.append((db * other.uncertainty) ** 2)
-        return Measurement(result, np.sqrt(sum(terms)) if terms else None)
+        unit = None
+        self_unit = self.unit if isinstance(self.unit, Unit) else None
+        other_unit = other.unit if isinstance(other.unit, Unit) else None
+        if operation in ("add", "subtract"):
+            if self_unit is not None and other_unit is not None:
+                if not self_unit.is_compatible(other_unit):
+                    raise ValueError("cannot add or subtract measurements with incompatible units")
+                unit = self_unit
+            else:
+                unit = self_unit or other_unit
+        elif self_unit is not None and other_unit is not None:
+            unit = self_unit * other_unit if operation == "multiply" else self_unit / other_unit
+        else:
+            unit = self_unit or other_unit
+            if operation == "divide" and self_unit is None and other_unit is not None:
+                unit = dimensionless / other_unit
+        return Measurement(result, np.sqrt(sum(terms)) if terms else None, unit=unit)
 
     def __add__(self, other: Any) -> "Measurement":
         return self._binary(other, "add")
@@ -255,7 +280,8 @@ class Measurement:
                 uncertainty = np.zeros_like(self.value)
             else:
                 uncertainty = np.abs(power * self.value ** (power - 1)) * self.uncertainty
-        return Measurement(result, uncertainty)
+        unit = self.unit**power if isinstance(self.unit, Unit) else None
+        return Measurement(result, uncertainty, unit=unit)
 
     def apply(self, function: Any, derivative: Any = None, *, step: float = 1e-6) -> "Measurement":
         """Apply a function and propagate uncertainty to first order.
@@ -282,7 +308,7 @@ class Measurement:
         format: Literal["auto", "raw", "scientific"] = "auto",
         *,
         decimals: Optional[int] = 3,
-        unit: Optional[str] = None,
+        unit: Optional[Union[str, Unit]] = None,
         prefix: Optional[str] = None,
         uncertainty_digits: Optional[int] = None,
     ) -> str:
@@ -306,12 +332,14 @@ class Measurement:
 
         display_unit = self.unit if unit is None else unit
         display_prefix = self.prefix if unit is None and prefix is None else prefix
-        if display_unit is not None and (
-            not isinstance(display_unit, str) or not display_unit.strip()
-        ):
+        if isinstance(display_unit, str) and not display_unit.strip():
             raise ValueError("unit must be a non-empty string")
+        if display_unit is not None and not isinstance(display_unit, (str, Unit)):
+            raise ValueError("unit must be a Unit, a non-empty string, or None")
         if display_prefix is not None and display_unit is None:
             raise ValueError("prefix requires a unit")
+        if display_prefix is not None and isinstance(display_unit, Unit):
+            raise ValueError("SI prefixes are not supported for dimensional Unit objects")
 
         prefix_symbol = ""
         scale = 1.0
@@ -361,19 +389,28 @@ class Measurement:
             result = format_values(value)
             if uncertainty is not None:
                 result += f" ± {format_values(uncertainty)}"
-        if display_unit is not None:
+        if display_unit is not None and not (
+            isinstance(display_unit, Unit) and display_unit.is_dimensionless
+        ):
             result += f" {prefix_symbol}{display_unit}"
         return result
 
-    def set_unit(self, unit: Optional[str], prefix: Optional[str] = None) -> None:
-        """Set display-only unit metadata; this does not convert values or affect math."""
+    def set_unit(
+        self, unit: Optional[Union[str, Unit]], prefix: Optional[str] = None
+    ) -> None:
+        """Set unit metadata; Unit objects participate in dimensional arithmetic."""
         if unit is not None:
-            if not isinstance(unit, str) or not unit.strip():
-                raise ValueError("unit must be a non-empty string")
-            unit = unit.strip()
+            if isinstance(unit, str):
+                if not unit.strip():
+                    raise ValueError("unit must be a non-empty string")
+                unit = unit.strip()
+            elif not isinstance(unit, Unit):
+                raise ValueError("unit must be a Unit, a non-empty string, or None")
         if prefix is not None:
             if unit is None:
                 raise ValueError("prefix requires a unit")
+            if isinstance(unit, Unit):
+                raise ValueError("SI prefixes are not supported for dimensional Unit objects")
             if not _valid_prefix(prefix):
                 raise ValueError(f"unsupported SI prefix: {prefix}")
         object.__setattr__(self, "unit", unit)

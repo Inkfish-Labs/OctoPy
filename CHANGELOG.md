@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.12.0
+
+### Added
+- `labplotlib.dimensions` adds `Unit` for SI base-dimension vectors, with
+  multiplication, division, powers, compatibility checks, and name or symbol
+  display. Base and common derived units are provided.
+- `Measurement` accepts `Unit` objects and propagates dimensions through
+  arithmetic. Addition and subtraction reject incompatible specified units;
+  string units remain display-only, and unit scale conversion is not performed.
+- Physical constants now carry dimensional units, allowing their units to
+  participate in `Measurement` calculations.
+- Added worked examples for measurement formatting, speed of sound, Hooke's
+  law, pendulum gravity, and radioactive decay, plus plotting sample images.
+- Added planetary symbols and the `plus_minus` symbol key.
+
+### Changed (breaking)
+- `Constant.unit` is now a `Unit` object rather than a string.
+- Renamed the superscript three symbol key from
+  `superscript_three_3` to `cubed`.
+
 ## 0.11.0
 
 ### Added

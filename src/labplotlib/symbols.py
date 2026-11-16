@@ -36,7 +36,7 @@ symbols = MappingProxyType(
         "superscript_zero_0": "⁰",
         "superscript_one_1": "¹",
         "squared": "²",
-        "superscript_three_3": "³",
+        "cubed": "³",
         "superscript_four_4": "⁴",
         "superscript_five_5": "⁵",
         "superscript_six_6": "⁶",
@@ -92,6 +92,7 @@ symbols = MappingProxyType(
         "top_half_integral": "⌠",
         "bottom_half_integral": "⌡",
         "not_sign": "¬",
+        "plus_minus": "±",
         "pm": "±",
         "square_root": "√",
         "cube_root": "∛",
@@ -110,6 +111,15 @@ symbols = MappingProxyType(
         "right_triangle": "⊿",
         "dot_operator": "⋅",
         "sigma": "σ",
+        "planet_mercury": "☿",
+        "planet_venus": "♀",
+        "planet_earth": "♁",
+        "planet_mars": "♂",
+        "planet_jupiter": "♃",
+        "planet_saturn": "♄",
+        "planet_uranus": "♅",
+        "planet_neptune": "♆",
+        "planet_pluto": "♇",
     }
 )
 

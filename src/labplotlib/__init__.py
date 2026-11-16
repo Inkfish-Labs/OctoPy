@@ -1,4 +1,5 @@
 from . import consts
+from .dimensions import Unit
 from .electronics import (
     Resonance,
     cutoff_frequencies,
@@ -38,7 +39,7 @@ from .plotting import (
 from .styling import add_colorbar, apply_theme, finish_plot, get_cmap, style_axis
 from .symbols import print_symbols, search, symbols
 
-__version__ = "0.11.0"
+__version__ = "0.12.0"
 
 __all__ = [
     "add_colorbar",
@@ -69,6 +70,7 @@ __all__ = [
     "rolloff_slope",
     "time_constant",
     "time_delay",
+    "Unit",
     "errorbar_plot",
     "finish_plot",
     "line_plot",

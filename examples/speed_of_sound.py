@@ -1,5 +1,6 @@
 """Compute sound speed from open-open tube resonances in a DataFrame."""
 
+import numpy as np
 import pandas as pd
 
 from labplotlib import Measurement
@@ -23,10 +24,11 @@ def main() -> None:
 
     # Open-open tube, neglecting end corrections: f = n * c / (2 * L).
     speeds = 2 * length * frequency / harmonic
-    mean_speed = speeds.mean()
-    mean_speed.set_unit("m/s")
+    mean_speed = Measurement(
+        np.mean(speeds.value), np.sqrt(np.sum(speeds.uncertainty**2)) / len(speeds.value)
+    )
     print("Individual speeds:", speeds.to_string(unit="m/s"))
-    print("Mean speed:", mean_speed)
+    print("Mean speed:", mean_speed.to_string(unit="m/s"))
 
 
 if __name__ == "__main__":

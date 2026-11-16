@@ -4,7 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from labplotlib import Measurement, consts
+from labplotlib import Measurement, Unit, consts
+from labplotlib.dimensions import joule, kelvin
 
 
 def test_boltzmann():
@@ -18,6 +19,26 @@ def test_multiplies_into_measurement():
         assert math.isclose(float(result.uncertainty), consts.kb * 3.0)
     ratio = t / consts.kb
     assert math.isclose(float(ratio.value), 300.0 / consts.kb)
+
+
+def test_constant_units_participate_in_measurement_arithmetic():
+    temperature = Measurement(300.0, 3.0, unit=kelvin)
+    energy = consts.kb * temperature
+    assert energy.unit.is_compatible(joule)
+    assert math.isclose(float(energy.value), consts.kb * 300.0)
+
+    unitless_temperature = Measurement(300.0, 3.0)
+    assert (consts.kb * unitless_temperature).unit.is_compatible(consts.kb.unit)
+
+
+def test_unit_display_style():
+    speed = consts.c.unit
+    assert str(speed) == "metre second^-1"
+    Unit.set_display_style("symbol")
+    try:
+        assert str(speed) == "ms^-1"
+    finally:
+        Unit.set_display_style("name")
 
 
 def test_derived_constants():
@@ -38,4 +59,4 @@ def test_direct_execution_lists_constants():
     )
     assert "kb = " in result.stdout
     assert "1.380649e-23" in result.stdout
-    assert "m/s²" in result.stdout
+    assert "metre second^-2" in result.stdout

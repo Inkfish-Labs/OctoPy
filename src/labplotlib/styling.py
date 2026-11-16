@@ -2,6 +2,7 @@ from pathlib import Path
 from typing import Optional, Union
 
 import seaborn as sns
+from matplotlib import font_manager
 from matplotlib import pyplot as plt
 from matplotlib.axes import Axes
 from matplotlib.cm import ScalarMappable
@@ -10,6 +11,8 @@ from matplotlib.colors import Colormap
 from matplotlib.figure import Figure
 
 PathLike = Union[str, Path]
+
+_FONT_DIR = Path(__file__).parent / "fonts"  # bundled Noto Sans (SIL OFL 1.1)
 
 DEFAULT_CMAP = "crest"  # sequential; "flare" is the other recommended sequential map
 DIVERGING_CMAP = "Spectral"  # for data centred on a meaningful midpoint
@@ -34,9 +37,14 @@ def add_colorbar(
 
 def apply_theme(font_family: str = "Noto Sans") -> None:
     """Apply the library's Seaborn theme globally with the selected font family."""
+    for font_file in _FONT_DIR.glob("*.ttf"):
+        font_manager.fontManager.addfont(str(font_file))
+    installed = {f.name for f in font_manager.fontManager.ttflist}
+    families = [font_family] if font_family in installed else []
+    families.append("DejaVu Sans")
     sns.set_theme(
         style="darkgrid",
-        rc={"axes.facecolor": ".9", "font.family": font_family},
+        rc={"axes.facecolor": ".9", "font.family": families},
     )
 
 

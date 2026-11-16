@@ -42,7 +42,7 @@ version = { attr = "labplotlib.__version__" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-labplotlib = ["py.typed"]
+labplotlib = ["py.typed", "fonts/*.ttf", "fonts/OFL.txt"]
 
 [tool.ruff]
 line-length = 100

@@ -32,9 +32,12 @@ def add_colorbar(
     return cbar
 
 
-def apply_theme() -> None:
-    """Apply the library's Seaborn theme globally."""
-    sns.set_theme(style="darkgrid", rc={"axes.facecolor": ".9"})
+def apply_theme(font_family: str = "Noto Sans") -> None:
+    """Apply the library's Seaborn theme globally with the selected font family."""
+    sns.set_theme(
+        style="darkgrid",
+        rc={"axes.facecolor": ".9", "font.family": font_family},
+    )
 
 
 def style_axis(

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.0
+
+### Added
+- Added the Sun symbol and lowercase and uppercase Greek letters.
+
+### Changed
+- `apply_theme()` now defaults to Noto Sans; pass `font_family` to choose another font.
+
 ## 0.12.0
 
 ### Added

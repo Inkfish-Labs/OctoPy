@@ -12,6 +12,7 @@ from scipy.stats import norm, t  # noqa: E402
 
 from labplotlib import (  # noqa: E402
     Measurement,
+    apply_theme,
     errorbar_plot,
     finish_plot,
     line_plot,
@@ -142,6 +143,14 @@ class ColormapTests(unittest.TestCase):
 class PlotTests(unittest.TestCase):
     def tearDown(self):
         plt.close("all")
+
+    def test_apply_theme_defaults_to_noto_sans_and_accepts_custom_font(self):
+        with plt.rc_context():
+            apply_theme()
+            self.assertEqual(plt.rcParams["font.family"], ["Noto Sans"])
+
+            apply_theme(font_family="DejaVu Sans")
+            self.assertEqual(plt.rcParams["font.family"], ["DejaVu Sans"])
 
     def test_line_plot_returns_titled_figure(self):
         fig = line_plot([1, 2, 3], [1, 4, 9], title="T", xlabel="x", ylabel="y", show=False)

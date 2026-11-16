@@ -4,18 +4,22 @@
 from labplotlib import apply_theme, style_axis, finish_plot, get_cmap, add_colorbar
 ```
 
-## `apply_theme()`
+## `apply_theme(font_family="Noto Sans")`
 
 Apply the library's Seaborn dark-grid theme globally, including a light gray
-axes background. Importing LabPlotLib and calling its plotting functions do not
-apply this theme automatically.
+axes background and the selected font family. The default is `"Noto Sans"`;
+pass another installed font family to reconfigure it. The font must be
+installed on the system for Matplotlib to use it. Importing LabPlotLib and
+calling its plotting functions do not apply this theme automatically.
 
-**Parameters:** none. **Returns:** `None`.
+**Parameters:** `font_family` (optional): font family name; defaults to
+`"Noto Sans"`. **Returns:** `None`.
 
 ```python
 from labplotlib import apply_theme
 
-apply_theme()  # changes global Matplotlib styling
+apply_theme()  # Noto Sans
+apply_theme(font_family="DejaVu Sans")  # choose another installed font
 ```
 
 ## `style_axis(ax, title=None, xlabel=None, ylabel=None)`
@@ -95,4 +99,3 @@ points = ax.scatter([0, 1, 2], [1, 3, 5], c=[-1, 0, 1], cmap=get_cmap("Spectral"
 add_colorbar(fig, ax, points, label="Residual")
 finish_plot(fig)
 ```
-

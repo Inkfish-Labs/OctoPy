@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.0
+
+### Added
+- Added `Noto Sans` font, regular and bold.
+
 ## 0.13.0
 
 ### Added

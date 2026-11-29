@@ -1,8 +1,8 @@
-# LabPlotLib
+# OctoPy
 
-[API reference and examples](docs/index.md)
+[API reference and examples](https://www.inkfish-labs.github.io)
 
-LabPlotLib helps with common physics-lab tasks: plotting measurements and
+OctoPy helps with common physics-lab tasks: plotting measurements and
 error bars, fitting polynomials, inspecting residuals, propagating independent
 uncertainties, and finding mathematical symbols. It builds on NumPy,
 Matplotlib, Seaborn, and SciPy.
@@ -12,7 +12,7 @@ Matplotlib, Seaborn, and SciPy.
 Install a published version from PyPI:
 
 ```powershell
-python -m pip install labplotlib
+python -m pip install inkfish-ocotpy
 ```
 
 The examples below describe the current source checkout; a published version
@@ -33,7 +33,7 @@ python -m pip install -e .
 
 ```python
 import matplotlib.pyplot as plt
-from labplotlib import errorbar_plot, finish_plot, polynomial_fit, scatter_with_residuals
+from octopy import errorbar_plot, finish_plot, polynomial_fit, scatter_with_residuals
 
 time = [0, 1, 2, 3]                   # seconds
 position = [0.1, 2.0, 4.2, 5.9]     # metres
@@ -87,7 +87,7 @@ For example, overlay two data series and adjust the axes before finishing:
 
 ```python
 import matplotlib.pyplot as plt
-from labplotlib import apply_theme, errorbar_plot, finish_plot, line_plot, style_axis
+from octopy import apply_theme, errorbar_plot, finish_plot, line_plot, style_axis
 
 apply_theme()  # Optional: changes global Matplotlib settings.
 fig, ax = plt.subplots(figsize=(8, 5))
@@ -118,7 +118,7 @@ bars display the supplied measurement uncertainties, not fitted-residual
 uncertainties. A good R² alone does not establish that a model is appropriate.
 
 ```python
-from labplotlib import polynomial_fit
+from octopy import polynomial_fit
 
 result = polynomial_fit([0, 1, 2, 3], [0.1, 2.0, 4.2, 5.9],
                         degree=1, yerr=[0.2, 0.2, 0.3, 0.2])
@@ -142,7 +142,7 @@ standard uncertainty**. Use `from_pm` when uncertainties are known, or
 `from_stdev` for repeated observations:
 
 ```python
-from labplotlib import Measurement
+from octopy import Measurement
 
 length = Measurement.from_pm(2.0, 0.1, relative=0.02, granularity=0.01)
 time = Measurement.from_stdev([1.2, 1.3, 1.4], mean_error=True)
@@ -161,7 +161,7 @@ Granularity is combined afterward and is not reduced by the number of readings.
 Use arrays for a series of measurements, or leave uncertainty unspecified:
 
 ```python
-from labplotlib import Measurement
+from octopy import Measurement
 
 positions = Measurement.from_pm([1.0, 2.0, 3.0], [0.1, 0.1, 0.2])
 unmeasured = Measurement.from_pm([1.0, 2.0, 3.0])
@@ -231,7 +231,7 @@ time,distance,distance_error
 
 ```python
 import pandas as pd
-from labplotlib import Measurement, scatter_with_residuals, finish_plot
+from octopy import Measurement, scatter_with_residuals, finish_plot
 
 data = pd.read_csv("experiment.csv")
 distance = Measurement.from_dataframe(data, "distance", uncertainty="distance_error")
@@ -255,7 +255,7 @@ either all be supplied or all be absent. `line_plot` uses the values only.
 
 ```python
 import pandas as pd
-from labplotlib import Measurement, errorbar_plot
+from octopy import Measurement, errorbar_plot
 
 readings = pd.Series([Measurement.from_pm(1.0, 0.1),
                       Measurement.from_pm(2.0, 0.2)])
@@ -272,7 +272,7 @@ time delay, sine fit or Lissajous figure. See [fitting](docs/fitting.md) and
 [electronics](docs/electronics.md).
 
 ```python
-from labplotlib import exponential_decay, fit_model, cutoff_frequency
+from octopy import exponential_decay, fit_model, cutoff_frequency
 
 fit = fit_model(exponential_decay, t, v, yerr=0.05)
 print(fit.parameter("tau"))
@@ -280,11 +280,11 @@ print(fit.parameter("tau"))
 
 ## Additional analysis helpers
 
-These functions are available from `labplotlib.methods`:
+These functions are available from `octopy.methods`:
 
 ```python
 import numpy as np
-from labplotlib.methods import chi_squared, reduced_chi_squared, p_value_chi_squared, k_means
+from octopy.methods import chi_squared, reduced_chi_squared, p_value_chi_squared, k_means
 
 observed = [1.1, 1.9, 3.2]
 expected = [1.0, 2.0, 3.0]
@@ -308,7 +308,7 @@ produce invalid centroids. Inspect the result before drawing conclusions.
 ## Symbol utilities
 
 ```python
-from labplotlib import print_symbols, search, symbols
+from octopy import print_symbols, search, symbols
 
 print(symbols["pm"])
 print(search("fraction"))
@@ -330,13 +330,13 @@ ruff check .
 python -m unittest discover -s tests
 ```
 
-The version lives in `src/labplotlib/__init__.py`; see
+The version lives in `src/octopy/__init__.py`; see
 [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## Publishing
 
 To publish manually with Twine, update the version in
-`src/labplotlib/__init__.py`, then build and check the distributions:
+`src/octopy/__init__.py`, then build and check the distributions:
 
 ```powershell
 python -m pip install --upgrade build twine

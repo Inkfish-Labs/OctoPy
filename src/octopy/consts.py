@@ -1,6 +1,6 @@
 ﻿"""Scientific constants in SI units (CODATA 2018; SI-defining values are exact).
 
-Usage: ``from labplotlib import consts; consts.kb``
+Usage: ``from octopy import consts; consts.kb``
 """
 if __package__:
     from .dimensions import (

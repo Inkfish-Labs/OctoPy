@@ -2,7 +2,7 @@ import contextlib
 import io
 import unittest
 
-from labplotlib import print_symbols, search, symbols
+from octopy import print_symbols, search, symbols
 
 
 class SymbolTests(unittest.TestCase):

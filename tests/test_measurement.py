@@ -3,7 +3,7 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from labplotlib import Measurement, errorbar_plot, polynomial_fit, scatter_with_residuals
+from octopy import Measurement, errorbar_plot, polynomial_fit, scatter_with_residuals
 
 
 class MeasurementTests(unittest.TestCase):

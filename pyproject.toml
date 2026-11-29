@@ -3,7 +3,7 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "labplotlib"
+name = "inkfish-octopy"
 dynamic = ["version"]
 description = "Lab assistance toolset"
 readme = "README.md"
@@ -28,21 +28,21 @@ classifiers = [
 dev = ["ruff", "build", "twine"]
 
 [project.urls]
-Homepage = "https://github.com/LabplotLib/LabPlotLib"
-Issues = "https://github.com/LabplotLib/LabPlotLib/issues"
-Changelog = "https://github.com/LabPlotLib/LabPlotLib/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/inkfish-labs/octopy"
+Issues = "https://github.com/inkfish-labs/octopy/issues"
+Changelog = "https://github.com/inkfish-labs/octopy/blob/main/CHANGELOG.md"
 
 [tool.setuptools]
 package-dir = { "" = "src" }
 
 [tool.setuptools.dynamic]
-version = { attr = "labplotlib.__version__" }
+version = { attr = "octopy.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-labplotlib = ["py.typed", "fonts/*.ttf", "fonts/OFL.txt"]
+octopy = ["py.typed", "fonts/*.ttf", "fonts/OFL.txt"]
 
 [tool.ruff]
 line-length = 100

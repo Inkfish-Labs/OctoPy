@@ -6,7 +6,7 @@ os.environ.setdefault("MPLBACKEND", "Agg")
 import numpy as np  # noqa: E402
 from matplotlib import pyplot as plt  # noqa: E402
 
-from labplotlib import (  # noqa: E402
+from octopy import (  # noqa: E402
     Measurement,
     bode_plot,
     cutoff_frequency,
@@ -27,7 +27,7 @@ from labplotlib import (  # noqa: E402
     time_constant,
     time_delay,
 )
-from labplotlib import measurement as m  # noqa: E402
+from octopy import measurement as m  # noqa: E402
 
 
 class FitModelTests(unittest.TestCase):

@@ -10,7 +10,7 @@ import numpy as np  # noqa: E402
 from matplotlib import pyplot as plt  # noqa: E402
 from scipy.stats import norm, t  # noqa: E402
 
-from labplotlib import (  # noqa: E402
+from octopy import (  # noqa: E402
     Measurement,
     apply_theme,
     errorbar_plot,

@@ -4,8 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from labplotlib import Measurement, Unit, consts
-from labplotlib.dimensions import joule, kelvin
+from octopy import Measurement, Unit, consts
+from octopy.dimensions import joule, kelvin
 
 
 def test_boltzmann():

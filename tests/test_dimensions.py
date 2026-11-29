@@ -1,7 +1,7 @@
 import unittest
 from fractions import Fraction
 
-from labplotlib import Unit
+from octopy import Unit
 
 
 class UnitTests(unittest.TestCase):
@@ -50,7 +50,7 @@ class UnitTests(unittest.TestCase):
             self.meter**float("nan")
 
     def test_measurement_arithmetic_propagates_units_when_present(self):
-        from labplotlib import Measurement
+        from octopy import Measurement
 
         distance = Measurement(10, 0.1, unit=self.meter)
         duration = Measurement(2, 0.1, unit=self.second)

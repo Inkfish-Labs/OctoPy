@@ -12,7 +12,7 @@ Matplotlib, Seaborn, and SciPy.
 Install a published version from PyPI:
 
 ```powershell
-python -m pip install inkfish-ocotpy
+python -m pip install inkfish-octopy
 ```
 
 The examples below describe the current source checkout; a published version

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.18.3
+
+### Changed
+- Updated `plot_data` to return coefficient using a Measurement object.
+
 ## 1.18.2
 
 ### Changed

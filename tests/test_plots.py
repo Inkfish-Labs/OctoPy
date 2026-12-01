@@ -298,6 +298,9 @@ class PlotTests(unittest.TestCase):
 
     def test_fit_statistics_and_weighting(self):
         fit = polynomial_fit([0, 1, 2], [1, 3, 5], yerr=0.5)
+        self.assertIsInstance(fit.coefficients, Measurement)
+        np.testing.assert_allclose(fit.coefficients.value, [2, 1])
+        np.testing.assert_allclose(fit.coefficients.uncertainty, fit.uncertainties)
         np.testing.assert_allclose(fit.coefficients, [2, 1])
         np.testing.assert_allclose(fit.residuals, [0, 0, 0], atol=1e-12)
         np.testing.assert_allclose(fit.uncertainties, [0.35355339, 0.45643546])

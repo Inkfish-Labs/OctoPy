@@ -128,6 +128,10 @@ fit, `result.slope` and `result.intercept` are `Measurement` objects whose
 uncertainties can be propagated into subsequent calculations. With supplied y
 uncertainties, the coefficient covariance is absolute; without them, it is
 estimated from the residual scatter when degrees of freedom are available.
+The aggregate `result.coefficients` value is also a `Measurement`, with the
+coefficient values and uncertainties available as `.value` and `.uncertainty`;
+it remains compatible with normal NumPy conversion and indexing. Custom-model
+fits provide the same aggregate access through `result.values`.
 When both inputs have recognised `Measurement` units, a coefficient of
 `x**n` has units of y divided by x to the power n, including any unit scale.
 The intercept retains the y unit even when the x unit is absent. If either

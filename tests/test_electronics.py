@@ -42,6 +42,8 @@ class FitModelTests(unittest.TestCase):
         y = exponential_decay(t, 5.0, 1e-3, 0.1) + self.rng.normal(0, sigma, t.size)
         fit = time_constant(t, y, yerr=sigma)
 
+        self.assertIsInstance(fit.values, Measurement)
+        np.testing.assert_allclose(fit.values.uncertainty, fit.uncertainties)
         tau = fit.parameter("tau")
         self.assertLess(abs(tau.value - 1e-3), 4 * tau.uncertainty)
         self.assertEqual(fit.dof, 57)

@@ -18,6 +18,23 @@ PlotErrors = Union[float, Sequence[float], Sequence[Sequence[float]]]
 FitUnit = Optional[Union[str, Unit]]
 
 
+class _FittedValues(Measurement):
+    """Array-like Measurement retaining the existing numeric fit API."""
+
+    def __array__(self, dtype: Any = None, copy: Any = None) -> np.ndarray:
+        values = np.asarray(self.value, dtype=dtype)
+        return values.copy() if copy else values
+
+    def __len__(self) -> int:
+        return len(self.value)
+
+    def __iter__(self):
+        return iter(self.value)
+
+    def __getitem__(self, index: Any) -> Any:
+        return self.value[index]
+
+
 def _data_unit(data: Any) -> FitUnit:
     """Return a common unit without treating differently scaled values as equivalent."""
     if isinstance(data, Measurement):
@@ -204,7 +221,7 @@ _NAMED_MODELS: Dict[str, Model] = {
 class PolynomialFit:
     """Fit results; coefficients are ordered from highest power to constant."""
 
-    coefficients: np.ndarray
+    coefficients: Measurement
     residuals: np.ndarray
     r_squared: Optional[float]
     chi_squared: Optional[float]
@@ -214,12 +231,28 @@ class PolynomialFit:
     covariance: Optional[np.ndarray] = None
     coefficient_units: Optional[Tuple[FitUnit, ...]] = None
 
+    def __post_init__(self) -> None:
+        if isinstance(self.coefficients, Measurement):
+            values = self.coefficients.value
+            uncertainty = self.coefficients.uncertainty
+            unit = self.coefficients.unit
+            prefix = self.coefficients.prefix
+        else:
+            values = self.coefficients
+            uncertainty = None if self.covariance is None else np.sqrt(np.diag(self.covariance))
+            unit = prefix = None
+        object.__setattr__(
+            self,
+            "coefficients",
+            _FittedValues(values, uncertainty, unit=unit, prefix=prefix),
+        )
+
     @property
     def uncertainties(self) -> Optional[np.ndarray]:
         """Standard uncertainties for the coefficients."""
-        if self.covariance is None:
-            return None
-        return np.sqrt(np.diag(self.covariance))
+        if self.covariance is not None:
+            return np.sqrt(np.diag(self.covariance))
+        return self.coefficients.uncertainty
 
     @property
     def parameters(self) -> Dict[str, Measurement]:
@@ -257,7 +290,7 @@ class PolynomialFit:
 
     def predict(self, x: Any) -> np.ndarray:
         """Evaluate the fitted polynomial at x."""
-        return np.polyval(self.coefficients, np.asarray(x, dtype=float))
+        return np.polyval(self.coefficients.value, np.asarray(x, dtype=float))
 
     def summary(self) -> str:
         """Return a concise multi-line summary of the polynomial fit."""
@@ -280,7 +313,7 @@ class ModelFit:
 
     model: Model
     names: Tuple[str, ...]
-    values: np.ndarray
+    values: Measurement
     uncertainties: np.ndarray
     covariance: np.ndarray
     residuals: np.ndarray
@@ -289,6 +322,22 @@ class ModelFit:
     chi_squared: Optional[float] = None
     reduced_chi_squared: Optional[float] = None
     p_value: Optional[float] = None
+
+    def __post_init__(self) -> None:
+        if isinstance(self.values, Measurement):
+            values = self.values.value
+            uncertainty = self.values.uncertainty
+            unit = self.values.unit
+            prefix = self.values.prefix
+        else:
+            values = self.values
+            uncertainty = self.uncertainties
+            unit = prefix = None
+        object.__setattr__(
+            self,
+            "values",
+            _FittedValues(values, uncertainty, unit=unit, prefix=prefix),
+        )
 
     @property
     def parameters(self) -> Dict[str, Measurement]:
@@ -307,7 +356,10 @@ class ModelFit:
 
     def predict(self, x: Any) -> np.ndarray:
         """Evaluate the fitted model at ``x``."""
-        return np.asarray(self.model(np.asarray(x, dtype=float), *self.values), dtype=float)
+        return np.asarray(
+            self.model(np.asarray(x, dtype=float), *self.values.value),
+            dtype=float,
+        )
 
     def summary(self) -> str:
         """Multi-line text of the parameters and fit statistics."""

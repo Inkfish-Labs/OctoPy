@@ -426,8 +426,6 @@ def scatter_with_fit(
     filename: Optional[PathLike] = None,
     save_directory: Optional[PathLike] = None,
     show: bool = False,
-    label_slope: bool = True,
-    label_intercept: bool = True,
     figsize: Size = (8, 5),
     *,
     ax: Optional[Axes] = None,
@@ -449,11 +447,12 @@ def scatter_with_fit(
 
     Uncertainties carried by Measurement inputs are drawn as error bars and weight the fit
     unless ``use_errors`` is False; explicit ``yerr``/``xerr`` always apply. x errors are
-    drawn but do not enter the fit. ``show_stats`` adds a box of parameters and χ².
+    drawn but do not enter the fit. ``show_stats`` is the only option that displays
+    fitted parameters and statistics.
     """
     fig, _ = _scatter_fit(
-        x, y, degree, title, xlabel, ylabel, label_slope, label_intercept, figsize, ax, yerr,
-        xerr, use_errors, model, p0, show_stats, print_summary, label, color, fit_color, marker,
+        x, y, degree, title, xlabel, ylabel, figsize, ax, yerr, xerr, use_errors, model, p0,
+        show_stats, print_summary, label, color, fit_color, marker,
         xscale, yscale,
         False, False, 0.95, None, None, None,
     )
@@ -497,8 +496,8 @@ def scatter_with_bands(
     Supplied band uncertainties are standard deviations, not interval half-widths.
     """
     fig, _ = _scatter_fit(
-        x, y, 1, title, xlabel, ylabel, True, True, figsize, ax, yerr,
-        xerr, use_errors, None, None, show_stats, print_summary, label, color, fit_color, marker,
+        x, y, 1, title, xlabel, ylabel, figsize, ax, yerr, xerr, use_errors, None, None,
+        show_stats, print_summary, label, color, fit_color, marker,
         xscale, yscale, confidence_band, prediction_band, confidence_level,
         confidence_uncertainty, prediction_uncertainty, fit_range,
     )
@@ -506,9 +505,8 @@ def scatter_with_bands(
 
 
 def _scatter_fit(
-    x, y, degree, title, xlabel, ylabel, label_slope, label_intercept, figsize, ax, yerr, xerr,
-    use_errors, model, p0, show_stats, print_summary, label, color, fit_color, marker, xscale,
-    yscale,
+    x, y, degree, title, xlabel, ylabel, figsize, ax, yerr, xerr, use_errors, model, p0,
+    show_stats, print_summary, label, color, fit_color, marker, xscale, yscale,
     confidence_band, prediction_band, confidence_level, confidence_uncertainty,
     prediction_uncertainty, fit_range,
 ):
@@ -553,14 +551,6 @@ def _scatter_fit(
         ax.errorbar(x_values, y_values, yerr=plot_yerr, xerr=plot_xerr, fmt=marker, color=color,
                     label=label, capsize=3)
     fit_y = fit.predict(fit_x)
-    if isinstance(fit, PolynomialFit):
-        if degree == 1 and label_slope:
-            fit_label = f"fit (y = {fit.coefficients[-2]:.3g}x"
-            fit_label += f" + {fit.coefficients[-1]:.3g})" if label_intercept else ")"
-        else:
-            fit_label = f"fit (degree {degree})"
-    else:
-        fit_label = f"fit ({model if isinstance(model, str) else 'model'})"
     if prediction_width is not None:
         ax.fill_between(fit_x, fit_y - prediction_width, fit_y + prediction_width,
                         color=fit_color, alpha=0.15,
@@ -569,7 +559,7 @@ def _scatter_fit(
         ax.fill_between(fit_x, fit_y - confidence_width, fit_y + confidence_width,
                         color=fit_color, alpha=0.35,
                         label=f"{100 * confidence_level:g}% confidence")
-    ax.plot(fit_x, fit_y, color=fit_color, label=fit_label)
+    ax.plot(fit_x, fit_y, color=fit_color, label="fit")
     if show_stats:
         annotate_fit(ax, fit, color)
     ax.legend()
@@ -624,7 +614,6 @@ def scatter_with_residuals(
     filename: Optional[PathLike] = None,
     save_directory: Optional[PathLike] = None,
     show: bool = False,
-    label_slope: bool = True,
     figsize: Size = (8, 7),
     *,
     axes: Optional[Tuple[Axes, Axes]] = None,
@@ -662,8 +651,8 @@ def scatter_with_residuals(
     x_values, y_values = _data(x, y)
     color, fit_color = _series_colors(ax, color, fit_color)
     _, fit = _scatter_fit(
-        x, y, degree, title, None, ylabel, label_slope, True, figsize, ax, yerr,
-        xerr, False, model, p0, show_stats, print_summary, label, color, fit_color, marker,
+        x, y, degree, title, None, ylabel, figsize, ax, yerr, xerr, False, model, p0,
+        show_stats, print_summary, label, color, fit_color, marker,
         xscale, yscale,
         False, False, 0.95, None, None, None,
     )

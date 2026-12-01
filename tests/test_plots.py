@@ -122,6 +122,17 @@ class FitColourTests(unittest.TestCase):
         self.assertTrue(np.all(fit >= data))
         self.assertTrue(np.all(fit > data - 1e-9))
 
+    def test_fit_values_are_only_shown_by_show_stats(self):
+        fig = scatter_with_fit([0, 1, 2], [1, 3, 5])
+        ax = fig.axes[0]
+        self.assertEqual(ax.lines[0].get_label(), "fit")
+        self.assertFalse(ax.texts)
+
+        annotated = scatter_with_fit([0, 1, 2], [1, 3, 5], show_stats=True)
+        annotated_ax = annotated.axes[0]
+        self.assertEqual(annotated_ax.lines[0].get_label(), "fit")
+        self.assertIn("m =", annotated_ax.texts[0].get_text())
+
 
 class ColormapTests(unittest.TestCase):
     def tearDown(self):

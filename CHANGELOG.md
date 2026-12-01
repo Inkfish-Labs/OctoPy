@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.18.2
+
+### Changed
+- Fit plots no longer put slope and intercept values in the legend. Set
+  `show_stats=True` to display fitted parameters and statistics.
+
 ## 0.18.1
 
 ### Added

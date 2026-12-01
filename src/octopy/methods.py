@@ -21,6 +21,24 @@ class PolynomialFit:
     p_value: Optional[float] = None
     dof: Optional[int] = None
 
+    def predict(self, x) -> np.ndarray:
+        """Evaluate the fitted polynomial at x."""
+        return np.polyval(self.coefficients, x)
+
+    def summary(self) -> str:
+        """Return a concise multi-line summary of the polynomial fit."""
+        lines = [
+            f"c{index} = {coefficient:.6g}"
+            for index, coefficient in enumerate(self.coefficients)
+        ]
+        from .fitting import fit_statistics
+
+        return "\n".join(lines + fit_statistics(self))
+
+    def print_summary(self) -> None:
+        """Print the polynomial fit summary."""
+        print(self.summary())
+
 def _data(x: Sequence[float], y: Sequence[float]) -> Tuple[np.ndarray, np.ndarray]:
     x_values = np.asarray(unpack_measurements(x)[0], dtype=float)
     y_values = np.asarray(unpack_measurements(y)[0], dtype=float)
@@ -51,6 +69,8 @@ def polynomial_fit(
     y: Sequence[float],
     degree: int = 1,
     yerr: Optional[Errors] = None,
+    *,
+    print_summary: bool = False,
 ) -> PolynomialFit:
     """Fit y vs x, optionally weighting by independent y standard deviations.
 
@@ -80,8 +100,12 @@ def polynomial_fit(
         if dof > 0:
             reduced_chi_squared = chi_squared / dof
             p_value = float(chi2.sf(chi_squared, dof))
-    return PolynomialFit(coefficients, residuals, r_squared, chi_squared, reduced_chi_squared,
-                         p_value, dof)
+    result = PolynomialFit(
+        coefficients, residuals, r_squared, chi_squared, reduced_chi_squared, p_value, dof
+    )
+    if print_summary:
+        result.print_summary()
+    return result
 
 
 def k_means(X, k, max_iters=100):

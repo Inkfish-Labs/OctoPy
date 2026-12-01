@@ -1,6 +1,7 @@
 """Measurements and independent uncertainty propagation."""
 
 from dataclasses import dataclass
+from numbers import Integral
 from typing import Any, Literal, Optional, Union
 
 import numpy as np
@@ -8,6 +9,7 @@ import numpy as np
 from .dimensions import Unit, dimensionless
 
 Numeric = Union[float, np.ndarray]
+Column = Union[str, int]
 
 _SI_PREFIXES = {
     "quecto": ("q", -30), "q": ("q", -30),
@@ -42,6 +44,41 @@ def _numeric(value: Any, name: str) -> np.ndarray:
     if not np.all(np.isfinite(result)):
         raise ValueError(f"{name} must contain only finite numbers")
     return result
+
+
+def _dataframe_column(frame: Any, column: Column, role: str) -> Any:
+    """Select a DataFrame column by position or exact header name."""
+    if isinstance(column, bool) or not isinstance(column, (str, Integral)):
+        raise TypeError(f"{role} column must be a header name or integer position")
+    if isinstance(column, Integral):
+        position = int(column)
+        column_count = frame.shape[1]
+        if position < -column_count or position >= column_count:
+            raise IndexError(
+                f"{role} column position {position} is outside a DataFrame "
+                f"with {column_count} columns"
+            )
+        result = frame.iloc[:, position]
+    else:
+        if column not in frame.columns:
+            raise KeyError(f"{role} column {column!r} was not found")
+        result = frame.loc[:, column]
+        if getattr(result, "ndim", 1) != 1:
+            raise ValueError(f"{role} column {column!r} is duplicated in the DataFrame")
+    return result
+
+
+def _measurement_unit(unit: Optional[Union[str, Unit]]) -> Optional[Union[str, Unit]]:
+    """Parse recognised physical units while retaining descriptive/custom labels."""
+    if isinstance(unit, Unit) or unit is None:
+        return unit
+    if not isinstance(unit, str) or not unit.strip():
+        raise ValueError("unit must be a Unit, a non-empty string, or None")
+    text = unit.strip()
+    try:
+        return Unit.parse(text)
+    except ValueError:
+        return text
 
 
 _ENGINEERING_PREFIXES = {
@@ -124,26 +161,47 @@ class Measurement:
             uncertainty.setflags(write=False)
             object.__setattr__(self, "uncertainty", uncertainty)
         if self.unit is not None:
-            if isinstance(self.unit, str):
-                if not self.unit.strip():
-                    raise ValueError("unit must be a non-empty string")
-                object.__setattr__(self, "unit", self.unit.strip())
-            elif not isinstance(self.unit, Unit):
-                raise ValueError("unit must be a Unit, a non-empty string, or None")
+            object.__setattr__(self, "unit", _measurement_unit(self.unit))
         if self.prefix is not None:
             if self.unit is None:
                 raise ValueError("prefix requires a unit")
-            if isinstance(self.unit, Unit):
-                raise ValueError("SI prefixes are not supported for dimensional Unit objects")
             if not _valid_prefix(self.prefix):
                 raise ValueError(f"unsupported SI prefix: {self.prefix}")
+
+    @classmethod
+    def from_estimate(
+        cls, value: Any, uncertainty: Optional[Any] = None, *,
+        relative: Optional[Any] = None, granularity: Optional[Any] = None,
+        unit: Optional[Union[str, Unit]] = None, prefix: Optional[str] = None,
+    ) -> "Measurement":
+        """Create a value with known uncertainty, in the form ``value ± error``.
+
+        Use this when the value and uncertainty are already known. Additional
+        fractional (``relative``) and absolute (``granularity``) uncertainty
+        contributions are combined in quadrature with ``uncertainty``.
+
+        ``from_pm`` is retained as a shorter backwards-compatible name.
+        """
+        return cls.from_pm(
+            value,
+            uncertainty,
+            relative=relative,
+            granularity=granularity,
+            unit=unit,
+            prefix=prefix,
+        )
 
     @classmethod
     def from_pm(
         cls, value: Any, uncertainty: Optional[Any] = None, *,
         relative: Optional[Any] = None, granularity: Optional[Any] = None,
+        unit: Optional[Union[str, Unit]] = None, prefix: Optional[str] = None,
     ) -> "Measurement":
-        """Combine absolute, fractional relative, and granularity uncertainties."""
+        """Compatibility name for :meth:`from_estimate`.
+
+        ``pm`` means "plus/minus": the supplied uncertainty is an absolute
+        standard uncertainty attached to an existing value.
+        """
         values = _numeric(value, "value")
         terms = []
         for name, term in (("uncertainty", uncertainty), ("relative", relative),
@@ -159,36 +217,104 @@ class Measurement:
                 raise ValueError(f"{name} must be broadcastable to the value shape") from exc
             terms.append(numbers * np.abs(values) if name == "relative" else numbers)
         combined = np.sqrt(sum(term**2 for term in terms)) if terms else None
-        return cls(values, combined)
+        return cls(values, combined, unit=unit, prefix=prefix)
+
+    @classmethod
+    def from_samples(
+        cls, samples: Any, *, axis: Optional[int] = None,
+        uncertainty: Literal["standard_error", "standard_deviation"] = "standard_error",
+        granularity: Optional[Any] = None,
+        unit: Optional[Union[str, Unit]] = None, prefix: Optional[str] = None,
+    ) -> "Measurement":
+        """Estimate a mean from repeated readings.
+
+        ``uncertainty="standard_error"`` (the default) reports the uncertainty
+        of the mean. Use ``"standard_deviation"`` to report the spread of the
+        individual readings instead. ``granularity`` is an additional absolute
+        standard uncertainty and is combined in quadrature.
+        """
+        if uncertainty not in ("standard_error", "standard_deviation"):
+            raise ValueError(
+                "uncertainty must be 'standard_error' or 'standard_deviation'"
+            )
+        values = _numeric(samples, "samples")
+        count = values.size if axis is None else values.shape[axis]
+        if count < 2:
+            raise ValueError(
+                "at least two measurements are needed for sample standard deviation"
+            )
+        mean = np.mean(values, axis=axis)
+        sample_uncertainty = np.std(values, axis=axis, ddof=1)
+        if uncertainty == "standard_error":
+            sample_uncertainty = sample_uncertainty / np.sqrt(count)
+        return cls.from_estimate(
+            mean,
+            sample_uncertainty,
+            granularity=granularity,
+            unit=unit,
+            prefix=prefix,
+        )
 
     @classmethod
     def from_stdev(
         cls, samples: Any, *, axis: Optional[int] = None, mean_error: bool = False,
-        granularity: Optional[Any] = None,
+        granularity: Optional[Any] = None, unit: Optional[Union[str, Unit]] = None,
+        prefix: Optional[str] = None,
     ) -> "Measurement":
-        """Use sample standard deviation (ddof=1), or standard error of the mean."""
-        values = _numeric(samples, "samples")
-        count = values.size if axis is None else values.shape[axis]
-        if count < 2:
-            raise ValueError("at least two measurements are needed for sample standard deviation")
-        mean = np.mean(values, axis=axis)
-        uncertainty = np.std(values, axis=axis, ddof=1)
-        if mean_error:
-            uncertainty = uncertainty / np.sqrt(count)
-        return cls.from_pm(mean, uncertainty, granularity=granularity)
+        """Compatibility API for repeated samples.
+
+        New code should use :meth:`from_samples`, whose uncertainty mode is
+        explicit. ``mean_error=False`` selects standard deviation; ``True``
+        selects standard error.
+        """
+        return cls.from_samples(
+            samples,
+            axis=axis,
+            uncertainty="standard_error" if mean_error else "standard_deviation",
+            granularity=granularity,
+            unit=unit,
+            prefix=prefix,
+        )
 
     @classmethod
     def from_dataframe(
-        cls, frame: Any, value: str, *, uncertainty: Optional[str] = None,
-        relative: Optional[str] = None, granularity: Optional[Any] = None,
+        cls, frame: Any, value: Column, *, uncertainty: Optional[Column] = None,
+        relative: Optional[Column] = None, granularity: Optional[Any] = None,
+        unit: Optional[Union[str, Unit]] = None, prefix: Optional[str] = None,
     ) -> "Measurement":
-        """Read named DataFrame columns;
-        relative errors
-        
-        """
+        """Read value and uncertainty columns by header name or integer position."""
         return cls.from_pm(
-            frame[value], None if uncertainty is None else frame[uncertainty],
-            relative=None if relative is None else frame[relative], granularity=granularity,
+            _dataframe_column(frame, value, "value"),
+            None if uncertainty is None else _dataframe_column(
+                frame, uncertainty, "uncertainty"
+            ),
+            relative=None if relative is None else _dataframe_column(
+                frame, relative, "relative uncertainty"
+            ),
+            granularity=granularity,
+            unit=unit,
+            prefix=prefix,
+        )
+
+    @classmethod
+    def from_csv(
+        cls, source: Any, value: Column, *, uncertainty: Optional[Column] = None,
+        relative: Optional[Column] = None, granularity: Optional[Any] = None,
+        unit: Optional[Union[str, Unit]] = None, prefix: Optional[str] = None,
+        **read_csv_kwargs: Any,
+    ) -> "Measurement":
+        """Read a CSV file and build a measurement from selected columns."""
+        import pandas as pd
+
+        frame = pd.read_csv(source, **read_csv_kwargs)
+        return cls.from_dataframe(
+            frame,
+            value,
+            uncertainty=uncertainty,
+            relative=relative,
+            granularity=granularity,
+            unit=unit,
+            prefix=prefix,
         )
 
     def relative_uncertainty(self) -> Optional[np.ndarray]:
@@ -214,6 +340,17 @@ class Measurement:
             other_unit = getattr(other, "unit", None)
             other = Measurement(other, unit=other_unit if isinstance(other_unit, Unit) else None)
         a, b = self.value, other.value
+        da_uncertainty = self.uncertainty
+        db_uncertainty = other.uncertainty
+        self_unit = self.unit if isinstance(self.unit, Unit) else None
+        other_unit = other.unit if isinstance(other.unit, Unit) else None
+        if operation in ("add", "subtract") and self_unit is not None and other_unit is not None:
+            factor = other_unit.scale / self_unit.scale
+            if not self_unit.is_compatible(other_unit):
+                raise ValueError("cannot add or subtract measurements with incompatible units")
+            b = b * factor
+            if db_uncertainty is not None:
+                db_uncertainty = db_uncertainty * factor
         if operation == "add":
             result, da, db = a + b, 1, 1
         elif operation == "subtract":
@@ -225,13 +362,11 @@ class Measurement:
                 raise ZeroDivisionError("cannot divide by a zero-valued measurement")
             result, da, db = a / b, 1 / b, -a / b**2
         terms = []
-        if self.uncertainty is not None:
-            terms.append((da * self.uncertainty) ** 2)
-        if other.uncertainty is not None:
-            terms.append((db * other.uncertainty) ** 2)
+        if da_uncertainty is not None:
+            terms.append((da * da_uncertainty) ** 2)
+        if db_uncertainty is not None:
+            terms.append((db * db_uncertainty) ** 2)
         unit = None
-        self_unit = self.unit if isinstance(self.unit, Unit) else None
-        other_unit = other.unit if isinstance(other.unit, Unit) else None
         if operation in ("add", "subtract"):
             if self_unit is not None and other_unit is not None:
                 if not self_unit.is_compatible(other_unit):
@@ -245,7 +380,13 @@ class Measurement:
             unit = self_unit or other_unit
             if operation == "divide" and self_unit is None and other_unit is not None:
                 unit = dimensionless / other_unit
-        return Measurement(result, np.sqrt(sum(terms)) if terms else None, unit=unit)
+        uncertainty = np.sqrt(sum(terms)) if terms else None
+        if isinstance(unit, Unit) and unit.is_dimensionless and unit.scale != 1.0:
+            result = result * unit.scale
+            if uncertainty is not None:
+                uncertainty = uncertainty * unit.scale
+            unit = dimensionless
+        return Measurement(result, uncertainty, unit=unit)
 
     def __add__(self, other: Any) -> "Measurement":
         return self._binary(other, "add")
@@ -281,6 +422,11 @@ class Measurement:
             else:
                 uncertainty = np.abs(power * self.value ** (power - 1)) * self.uncertainty
         unit = self.unit**power if isinstance(self.unit, Unit) else None
+        if isinstance(unit, Unit) and unit.is_dimensionless and unit.scale != 1.0:
+            result = result * unit.scale
+            if uncertainty is not None:
+                uncertainty = uncertainty * unit.scale
+            unit = dimensionless
         return Measurement(result, uncertainty, unit=unit)
 
     def apply(self, function: Any, derivative: Any = None, *, step: float = 1e-6) -> "Measurement":
@@ -330,7 +476,7 @@ class Measurement:
         ):
             raise ValueError("decimals must be a non-negative integer or None")
 
-        display_unit = self.unit if unit is None else unit
+        display_unit = self.unit if unit is None else _measurement_unit(unit)
         display_prefix = self.prefix if unit is None and prefix is None else prefix
         if isinstance(display_unit, str) and not display_unit.strip():
             raise ValueError("unit must be a non-empty string")
@@ -338,22 +484,35 @@ class Measurement:
             raise ValueError("unit must be a Unit, a non-empty string, or None")
         if display_prefix is not None and display_unit is None:
             raise ValueError("prefix requires a unit")
-        if display_prefix is not None and isinstance(display_unit, Unit):
-            raise ValueError("SI prefixes are not supported for dimensional Unit objects")
-
         prefix_symbol = ""
         scale = 1.0
+        value = self.value
+        uncertainty = self.uncertainty
+        label_unit: Optional[Union[str, Unit]] = display_unit
+        if isinstance(display_unit, Unit):
+            source_unit = self.unit if isinstance(self.unit, Unit) else None
+            if source_unit is not None:
+                value = source_unit.convert(value, display_unit)
+                if uncertainty is not None:
+                    uncertainty = source_unit.convert(uncertainty, display_unit)
+            if display_prefix is not None:
+                base_unit = display_unit.base()
+                physical_scale = display_unit.scale / base_unit.scale
+                value = value * physical_scale
+                if uncertainty is not None:
+                    uncertainty = uncertainty * physical_scale
+                label_unit = base_unit
         if display_prefix is not None:
             if not _valid_prefix(display_prefix):
                 raise ValueError(f"unsupported SI prefix: {display_prefix}")
             if display_prefix == "auto":
-                prefix_symbol, scale = _auto_prefix(self.value)
+                prefix_symbol, scale = _auto_prefix(value)
             else:
                 prefix_symbol, exponent = _SI_PREFIXES[display_prefix]
                 scale = 10.0**exponent
 
-        value = self.value / scale
-        uncertainty = None if self.uncertainty is None else self.uncertainty / scale
+        value = value / scale
+        uncertainty = None if uncertainty is None else uncertainty / scale
         if not np.all(np.isfinite(value)) or (
             uncertainty is not None and not np.all(np.isfinite(uncertainty))
         ):
@@ -389,28 +548,21 @@ class Measurement:
             result = format_values(value)
             if uncertainty is not None:
                 result += f" ± {format_values(uncertainty)}"
-        if display_unit is not None and not (
-            isinstance(display_unit, Unit) and display_unit.is_dimensionless
+        if label_unit is not None and not (
+            isinstance(label_unit, Unit) and label_unit.is_dimensionless
         ):
-            result += f" {prefix_symbol}{display_unit}"
+            label = label_unit.symbol if isinstance(label_unit, Unit) else label_unit
+            result += f" {prefix_symbol}{label}"
         return result
 
     def set_unit(
         self, unit: Optional[Union[str, Unit]], prefix: Optional[str] = None
     ) -> None:
         """Set unit metadata; Unit objects participate in dimensional arithmetic."""
-        if unit is not None:
-            if isinstance(unit, str):
-                if not unit.strip():
-                    raise ValueError("unit must be a non-empty string")
-                unit = unit.strip()
-            elif not isinstance(unit, Unit):
-                raise ValueError("unit must be a Unit, a non-empty string, or None")
+        unit = _measurement_unit(unit)
         if prefix is not None:
             if unit is None:
                 raise ValueError("prefix requires a unit")
-            if isinstance(unit, Unit):
-                raise ValueError("SI prefixes are not supported for dimensional Unit objects")
             if not _valid_prefix(prefix):
                 raise ValueError(f"unsupported SI prefix: {prefix}")
         object.__setattr__(self, "unit", unit)

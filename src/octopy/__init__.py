@@ -29,23 +29,36 @@ from .methods import PolynomialFit, polynomial_fit
 from .plotting import (
     annotate_fit,
     bode_plot,
+    contour_plot,
     errorbar_plot,
+    heatmap_plot,
+    histogram_plot,
     line_plot,
+    polar_plot,
     scatter_plot,
     scatter_with_bands,
     scatter_with_fit,
     scatter_with_residuals,
 )
-from .styling import add_colorbar, apply_theme, finish_plot, get_cmap, style_axis
+from .styling import (
+    add_colorbar,
+    apply_theme,
+    finish_plot,
+    get_cmap,
+    quick_style,
+    show_plot,
+    style_axis,
+)
 from .symbols import print_symbols, search, symbols
 
-__version__ = "0.16.0"
+__version__ = "0.17.0"
 
 __all__ = [
     "add_colorbar",
     "annotate_fit",
     "apply_theme",
     "bode_plot",
+    "contour_plot",
     "consts",
     "cutoff_frequencies",
     "cutoff_frequency",
@@ -73,15 +86,20 @@ __all__ = [
     "Unit",
     "errorbar_plot",
     "finish_plot",
+    "heatmap_plot",
+    "histogram_plot",
     "line_plot",
     "bode_plot",
+    "polar_plot",
     "print_symbols",
+    "quick_style",
     "polynomial_fit",
     "scatter_plot",
     "scatter_with_bands",
     "scatter_with_fit",
     "scatter_with_residuals",
     "search",
+    "show_plot",
     "style_axis",
     "symbols",
 ]

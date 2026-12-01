@@ -1,6 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Added `Measurement.from_estimate()` for values with known uncertainty
+  components and `Measurement.from_samples()` for summarizing repeated readings.
+  The new sample API uses an explicit `standard_error` or `standard_deviation`
+  uncertainty mode.
+
 ## 0.16.0
+
+### Changed
+- name to OctoPy
 
 ### Added
 - Added `Noto Sans` font, regular and bold.

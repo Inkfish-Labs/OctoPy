@@ -53,6 +53,40 @@ def _apply_scales(ax: Axes, xscale: Scale, yscale: Scale) -> None:
         ax.set_yscale(yscale)
 
 
+def _one_dimensional_data(values: Sequence[float], name: str) -> np.ndarray:
+    data = np.asarray(unpack_measurements(values)[0], dtype=float)
+    if data.ndim != 1 or data.size == 0:
+        raise ValueError(f"{name} must be a non-empty one-dimensional sequence")
+    if not np.all(np.isfinite(data)):
+        raise ValueError(f"{name} must contain only finite values")
+    return data
+
+
+def _matrix_data(
+    values: Sequence[Sequence[float]],
+    x: Optional[Sequence[float]],
+    y: Optional[Sequence[float]],
+) -> Tuple[np.ndarray, Optional[np.ndarray], Optional[np.ndarray]]:
+    data = np.asarray(values, dtype=float)
+    if data.ndim != 2 or not all(data.shape):
+        raise ValueError("z must be a non-empty two-dimensional sequence")
+    if not np.all(np.isfinite(data)):
+        raise ValueError("z must contain only finite values")
+    if (x is None) != (y is None):
+        raise ValueError("x and y must either both be supplied or both be omitted")
+    if x is None:
+        return data, None, None
+    x_values = np.asarray(x, dtype=float)
+    y_values = np.asarray(y, dtype=float)
+    if x_values.ndim != 1 or x_values.shape != (data.shape[1],):
+        raise ValueError("x must be one-dimensional and match the number of z columns")
+    if y_values.ndim != 1 or y_values.shape != (data.shape[0],):
+        raise ValueError("y must be one-dimensional and match the number of z rows")
+    if not np.all(np.isfinite(x_values)) or not np.all(np.isfinite(y_values)):
+        raise ValueError("x and y must contain only finite values")
+    return data, x_values, y_values
+
+
 def _fit_bands(x, fit_x, fit, yerr, confidence_band, prediction_band, confidence_level,
                confidence_uncertainty, prediction_uncertainty):
     """Return pointwise interval half-widths for the requested bands."""
@@ -209,6 +243,169 @@ def scatter_plot(
     return _finish_if_requested(fig, filename, save_directory, show)
 
 
+def histogram_plot(
+    values: Sequence[float],
+    bins: Union[int, str, Sequence[float]] = "auto",
+    title: Optional[str] = None,
+    xlabel: Optional[str] = None,
+    ylabel: Optional[str] = None,
+    filename: Optional[PathLike] = None,
+    save_directory: Optional[PathLike] = None,
+    show: bool = False,
+    figsize: Size = (8, 5),
+    *,
+    ax: Optional[Axes] = None,
+    label: Optional[str] = None,
+    color: Optional[str] = None,
+    density: bool = False,
+    cumulative: bool = False,
+    alpha: float = 0.8,
+) -> Figure:
+    """Plot a count or probability-density histogram of repeated measurements."""
+    data = _one_dimensional_data(values, "values")
+    fig, ax = _axes(ax, figsize)
+    ax.hist(
+        data,
+        bins=bins,
+        label=label,
+        color=color,
+        density=density,
+        cumulative=cumulative,
+        alpha=alpha,
+    )
+    if ylabel is None:
+        ylabel = "Probability density" if density else "Count"
+    style_axis(ax, title, xlabel, ylabel)
+    return _finish_if_requested(fig, filename, save_directory, show)
+
+
+def heatmap_plot(
+    z: Sequence[Sequence[float]],
+    x: Optional[Sequence[float]] = None,
+    y: Optional[Sequence[float]] = None,
+    title: Optional[str] = None,
+    xlabel: Optional[str] = None,
+    ylabel: Optional[str] = None,
+    filename: Optional[PathLike] = None,
+    save_directory: Optional[PathLike] = None,
+    show: bool = False,
+    figsize: Size = (8, 5),
+    *,
+    ax: Optional[Axes] = None,
+    cmap: Union[str, Colormap, None] = None,
+    colorbar: bool = True,
+    colorbar_label: Optional[str] = None,
+    vmin: Optional[float] = None,
+    vmax: Optional[float] = None,
+    origin: Literal["upper", "lower"] = "lower",
+) -> Figure:
+    """Plot regularly sampled two-dimensional detector or field data."""
+    data, x_values, y_values = _matrix_data(z, x, y)
+    fig, ax = _axes(ax, figsize)
+    if x_values is None:
+        mappable = ax.imshow(
+            data,
+            cmap=get_cmap(cmap),
+            origin=origin,
+            aspect="auto",
+            vmin=vmin,
+            vmax=vmax,
+        )
+    else:
+        mappable = ax.pcolormesh(
+            x_values,
+            y_values,
+            data,
+            cmap=get_cmap(cmap),
+            shading="auto",
+            vmin=vmin,
+            vmax=vmax,
+        )
+    if colorbar:
+        add_colorbar(fig, ax, mappable, colorbar_label)
+    style_axis(ax, title, xlabel, ylabel)
+    return _finish_if_requested(fig, filename, save_directory, show)
+
+
+def contour_plot(
+    z: Sequence[Sequence[float]],
+    x: Optional[Sequence[float]] = None,
+    y: Optional[Sequence[float]] = None,
+    levels: Union[int, Sequence[float]] = 10,
+    title: Optional[str] = None,
+    xlabel: Optional[str] = None,
+    ylabel: Optional[str] = None,
+    filename: Optional[PathLike] = None,
+    save_directory: Optional[PathLike] = None,
+    show: bool = False,
+    figsize: Size = (8, 5),
+    *,
+    ax: Optional[Axes] = None,
+    filled: bool = True,
+    labels: bool = False,
+    cmap: Union[str, Colormap, None] = None,
+    colorbar: bool = True,
+    colorbar_label: Optional[str] = None,
+    vmin: Optional[float] = None,
+    vmax: Optional[float] = None,
+) -> Figure:
+    """Plot contours of a scalar field measured on a rectangular grid."""
+    data, x_values, y_values = _matrix_data(z, x, y)
+    if x_values is None:
+        x_values, y_values = np.arange(data.shape[1]), np.arange(data.shape[0])
+    fig, ax = _axes(ax, figsize)
+    contour_function = ax.contourf if filled else ax.contour
+    contours = contour_function(
+        x_values,
+        y_values,
+        data,
+        levels=levels,
+        cmap=get_cmap(cmap),
+        vmin=vmin,
+        vmax=vmax,
+    )
+    if labels:
+        ax.clabel(contours, inline=True, fontsize=8)
+    if colorbar:
+        add_colorbar(fig, ax, contours, colorbar_label)
+    style_axis(ax, title, xlabel, ylabel)
+    return _finish_if_requested(fig, filename, save_directory, show)
+
+
+def polar_plot(
+    angle: Sequence[float],
+    radius: Sequence[float],
+    title: Optional[str] = None,
+    filename: Optional[PathLike] = None,
+    save_directory: Optional[PathLike] = None,
+    show: bool = False,
+    figsize: Size = (8, 5),
+    *,
+    ax: Optional[Axes] = None,
+    degrees: bool = True,
+    label: Optional[str] = None,
+    color: Optional[str] = None,
+    marker: Optional[str] = None,
+    linestyle: str = "-",
+    radial_label: Optional[str] = None,
+) -> Figure:
+    """Plot an angular response or polar radiation pattern."""
+    angle_values, radius_values = _data(angle, radius)
+    if ax is None:
+        fig, ax = plt.subplots(figsize=figsize, subplot_kw={"projection": "polar"})
+    else:
+        if ax.name != "polar":
+            raise ValueError("ax must be a polar axes")
+        fig = ax.figure
+    theta = np.deg2rad(angle_values) if degrees else angle_values
+    ax.plot(theta, radius_values, label=label, color=color, marker=marker, linestyle=linestyle)
+    if radial_label is not None:
+        ax.set_rlabel_position(22.5)
+        ax.set_ylabel(radial_label)
+    style_axis(ax, title, None, None)
+    return _finish_if_requested(fig, filename, save_directory, show)
+
+
 def scatter_with_fit(
     x: Sequence[float],
     y: Sequence[float],
@@ -230,6 +427,7 @@ def scatter_with_fit(
     model: Optional[Model] = None,
     p0: Optional[Sequence[float]] = None,
     show_stats: bool = False,
+    print_summary: bool = False,
     label: str = "data",
     color: Optional[str] = None,
     fit_color: Optional[str] = None,
@@ -245,7 +443,8 @@ def scatter_with_fit(
     """
     fig, _ = _scatter_fit(
         x, y, degree, title, xlabel, ylabel, label_slope, label_intercept, figsize, ax, yerr,
-        xerr, use_errors, model, p0, show_stats, label, color, fit_color, marker, xscale, yscale,
+        xerr, use_errors, model, p0, show_stats, print_summary, label, color, fit_color, marker,
+        xscale, yscale,
         False, False, 0.95, None, None, None,
     )
     return _finish_if_requested(fig, filename, save_directory, show)
@@ -273,6 +472,7 @@ def scatter_with_bands(
     prediction_uncertainty: Optional[Errors] = None,
     fit_range: Optional[Tuple[float, float]] = None,
     show_stats: bool = False,
+    print_summary: bool = False,
     label: str = "data",
     color: Optional[str] = None,
     fit_color: Optional[str] = None,
@@ -288,7 +488,7 @@ def scatter_with_bands(
     """
     fig, _ = _scatter_fit(
         x, y, 1, title, xlabel, ylabel, True, True, figsize, ax, yerr,
-        xerr, use_errors, None, None, show_stats, label, color, fit_color, marker,
+        xerr, use_errors, None, None, show_stats, print_summary, label, color, fit_color, marker,
         xscale, yscale, confidence_band, prediction_band, confidence_level,
         confidence_uncertainty, prediction_uncertainty, fit_range,
     )
@@ -297,7 +497,8 @@ def scatter_with_bands(
 
 def _scatter_fit(
     x, y, degree, title, xlabel, ylabel, label_slope, label_intercept, figsize, ax, yerr, xerr,
-    use_errors, model, p0, show_stats, label, color, fit_color, marker, xscale, yscale,
+    use_errors, model, p0, show_stats, print_summary, label, color, fit_color, marker, xscale,
+    yscale,
     confidence_band, prediction_band, confidence_level, confidence_uncertainty,
     prediction_uncertainty, fit_range,
 ):
@@ -309,9 +510,13 @@ def _scatter_fit(
             _, xerr = unpack_measurements(x)
     x_values, y_values = _data(x, y)
     if model is None:
-        fit = polynomial_fit(x_values, y_values, degree, yerr)
+        fit = polynomial_fit(
+            x_values, y_values, degree, yerr, print_summary=print_summary
+        )
     else:
-        fit = fit_model(model, x_values, y_values, yerr, p0)
+        fit = fit_model(
+            model, x_values, y_values, yerr, p0, print_summary=print_summary
+        )
     plot_yerr = None if yerr is None else _plot_errors(yerr, x_values.size, "yerr")
     plot_xerr = None if xerr is None else _plot_errors(xerr, x_values.size, "xerr")
     if fit_range is None:
@@ -422,6 +627,7 @@ def scatter_with_residuals(
     model: Optional[Model] = None,
     p0: Optional[Sequence[float]] = None,
     show_stats: bool = False,
+    print_summary: bool = False,
     label: str = "data",
     color: Optional[str] = None,
     fit_color: Optional[str] = None,
@@ -450,7 +656,8 @@ def scatter_with_residuals(
     color, fit_color = _series_colors(ax, color, fit_color)
     _, fit = _scatter_fit(
         x_values, y_values, degree, title, None, ylabel, label_slope, True, figsize, ax, yerr,
-        xerr, False, model, p0, show_stats, label, color, fit_color, marker, xscale, yscale,
+        xerr, False, model, p0, show_stats, print_summary, label, color, fit_color, marker,
+        xscale, yscale,
         False, False, 0.95, None, None, None,
     )
     if xscale is not None:

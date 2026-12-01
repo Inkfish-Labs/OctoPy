@@ -1,24 +1,48 @@
 import unittest
+from io import StringIO
 
 import numpy as np
 import pandas as pd
 
 from octopy import Measurement, errorbar_plot, polynomial_fit, scatter_with_residuals
+from octopy.dimensions import metre
 
 
 class MeasurementTests(unittest.TestCase):
+    def test_estimate_and_samples_have_clear_factory_semantics(self):
+        estimate = Measurement.from_estimate(
+            10, 0.4, relative=0.1, granularity=0.2, unit="m"
+        )
+        np.testing.assert_allclose(estimate.uncertainty, np.sqrt(0.16 + 1 + 0.04))
+        self.assertEqual(estimate.unit.symbol, "m")
+
+        samples = Measurement.from_samples([1, 2, 3], unit="s")
+        self.assertEqual(samples.value, 2)
+        self.assertAlmostEqual(samples.uncertainty, np.sqrt(1 / 3))
+
+        spread = Measurement.from_samples(
+            [1, 2, 3], uncertainty="standard_deviation"
+        )
+        self.assertAlmostEqual(spread.uncertainty, 1)
+        with self.assertRaisesRegex(ValueError, "standard_error.*standard_deviation"):
+            Measurement.from_samples([1, 2], uncertainty="variance")
+
     def test_pm_combines_independent_components_and_relative_uncertainty(self):
-        m = Measurement.from_pm([10, -20], [3, 4], relative=0.1, granularity=2)
+        m = Measurement.from_pm(
+            [10, -20], [3, 4], relative=0.1, granularity=2, unit=metre
+        )
         np.testing.assert_allclose(m.uncertainty, np.sqrt([14, 24]))
         np.testing.assert_allclose(m.relative_uncertainty(), np.sqrt([14, 24]) / [10, 20])
+        self.assertIs(m.unit, metre)
         self.assertIsNone(Measurement.from_pm(2).uncertainty)
         with self.assertRaises(ValueError):
             Measurement.from_pm(0, 1).relative_uncertainty()
 
     def test_sample_spread_and_standard_error(self):
-        m = Measurement.from_stdev([1, 2, 3], granularity=0.5)
+        m = Measurement.from_stdev([1, 2, 3], granularity=0.5, unit="m")
         self.assertEqual(m.value, 2)
         self.assertAlmostEqual(m.uncertainty, np.sqrt(1.25))
+        self.assertEqual(m.unit.symbol, "m")
         mean = Measurement.from_stdev([1, 2, 3], mean_error=True, granularity=0.5)
         self.assertAlmostEqual(mean.uncertainty, np.sqrt(1 / 3 + 0.25))
         vectors = Measurement.from_stdev([[1, 10], [3, 14]], axis=0)
@@ -32,7 +56,7 @@ class MeasurementTests(unittest.TestCase):
         result = readings.mean()
         self.assertAlmostEqual(result.value, 2)
         self.assertAlmostEqual(result.uncertainty, np.sqrt(1 / 3 + (0.09 + 0.16 + 0.25) / 9))
-        self.assertEqual((result.unit, result.prefix), ("m", "milli"))
+        self.assertEqual((result.unit.symbol, result.prefix), ("m", "milli"))
         np.testing.assert_array_equal(readings.value, [1, 2, 3])
         np.testing.assert_allclose(readings.uncertainty, [0.3, 0.4, 0.5])
 
@@ -121,9 +145,9 @@ class MeasurementTests(unittest.TestCase):
         measurement = Measurement(2_000_000, 100_000)
         measurement.set_unit("Pa", "mega")
         self.assertEqual(str(measurement), "2.000 ± 0.100 MPa")
-        self.assertEqual(measurement.unit, "Pa")
+        self.assertEqual(measurement.unit.symbol, "Pa")
         self.assertEqual(measurement.prefix, "mega")
-        self.assertIsNone((measurement + Measurement(1)).unit)
+        self.assertEqual((measurement + Measurement(1)).unit.symbol, "Pa")
         self.assertEqual(measurement.value, 2_000_000)
 
         measurement.set_unit("m")
@@ -166,6 +190,51 @@ class MeasurementTests(unittest.TestCase):
         plt.close(fig)
         plt.close(fig2)
         plt.close(fig3)
+
+    def test_dataframe_columns_accept_positions_and_units(self):
+        frame = pd.DataFrame({
+            "time": [0, 1],
+            "distance": [1.0, 2.0],
+            "error": [0.1, 0.2],
+        })
+
+        by_position = Measurement.from_dataframe(
+            frame, 1, uncertainty=-1, unit=metre
+        )
+        by_name = Measurement.from_dataframe(
+            frame, "distance", uncertainty="error", unit="m"
+        )
+
+        np.testing.assert_array_equal(by_position.value, by_name.value)
+        np.testing.assert_array_equal(by_position.uncertainty, by_name.uncertainty)
+        self.assertIs(by_position.unit, metre)
+        self.assertEqual(by_name.unit.symbol, "m")
+
+    def test_csv_can_be_read_without_an_intermediate_dataframe(self):
+        csv = StringIO("time;distance;error;relative\n0;2;0.2;0.05\n1;4;0.3;0.1\n")
+        measurement = Measurement.from_csv(
+            csv,
+            "distance",
+            uncertainty=2,
+            relative=3,
+            unit="m",
+            sep=";",
+        )
+
+        np.testing.assert_allclose(measurement.value, [2, 4])
+        np.testing.assert_allclose(measurement.uncertainty, np.sqrt(
+            np.array([0.2, 0.3]) ** 2 + np.array([0.1, 0.4]) ** 2
+        ))
+        self.assertEqual(measurement.unit.symbol, "m")
+
+    def test_dataframe_column_errors_are_clear(self):
+        frame = pd.DataFrame({"value": [1, 2]})
+        with self.assertRaisesRegex(IndexError, "column position 2"):
+            Measurement.from_dataframe(frame, 2)
+        with self.assertRaisesRegex(KeyError, "missing.*not found"):
+            Measurement.from_dataframe(frame, "missing")
+        with self.assertRaisesRegex(TypeError, "header name or integer position"):
+            Measurement.from_dataframe(frame, 1.0)
 
     def test_partial_missing_column_errors_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "mixes"):

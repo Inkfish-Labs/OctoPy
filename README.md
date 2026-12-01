@@ -1,6 +1,6 @@
 # OctoPy
 
-[API reference and examples](https://www.inkfish-labs.github.io)
+[API reference and examples](https://inkfish-labs.github.io)
 
 OctoPy helps with common physics-lab tasks: plotting measurements and
 error bars, fitting polynomials, inspecting residuals, propagating independent
@@ -72,6 +72,10 @@ Add units to axis labels as shown above.
 | --- | --- |
 | `line_plot(x, y)` | Data connected by a line. |
 | `errorbar_plot(x, y, xerr=..., yerr=...)` | Points with optional x and y error bars. |
+| `histogram_plot(values, bins="auto")` | Count or probability-density distributions of repeated measurements. |
+| `heatmap_plot(z, x=..., y=...)` | Two-dimensional detector, temperature, or field data as a colour map. |
+| `contour_plot(z, levels=...)` | Filled or line contours of a scalar field on a rectangular grid. |
+| `polar_plot(angle, radius, degrees=True)` | Angular responses, diffraction patterns, and radiation patterns. |
 | `scatter_with_fit(x, y, degree=1, yerr=..., model=...)` | Points and a polynomial or custom-model fit, in matching colours, with errors by default. |
 | `scatter_with_bands(x, y, fit_range=...)` | Linear fit with confidence and prediction bands, optionally extended beyond the data. |
 | `scatter_with_residuals(x, y, degree=1, yerr=...)` | A fit and a second axes showing residuals. |
@@ -137,34 +141,86 @@ are `None`.
 
 ## Measurements and uncertainty
 
-`Measurement` stores a value (or array of values) and optional **absolute
-standard uncertainty**. Use `from_pm` when uncertainties are known, or
-`from_stdev` for repeated observations:
+`Measurement` stores a value (or array of values) and its optional **absolute
+standard uncertainty**. Start with the direct constructor whenever you already
+know the value and uncertainty:
 
 ```python
 from octopy import Measurement
 
-length = Measurement.from_pm(2.0, 0.1, relative=0.02, granularity=0.01)
-time = Measurement.from_stdev([1.2, 1.3, 1.4], mean_error=True)
+length = Measurement(2.0, uncertainty=0.1, unit="m")
+```
+
+There are now two intuitive factory methods for different situations:
+
+| Situation | Method |
+| --- | --- |
+| One value with known uncertainty components | `Measurement.from_estimate(...)` |
+| Repeated readings that should be summarized by a mean | `Measurement.from_samples(...)` |
+
+```python
+length = Measurement.from_estimate(
+    2.0, uncertainty=0.1, relative=0.02, unit="m"
+)
+time = Measurement.from_samples(
+    [1.2, 1.3, 1.4],
+    uncertainty="standard_error",
+    unit="s",
+)
 speed = length / time
 print(speed.value, speed.uncertainty, speed.relative_uncertainty())
 ```
+
+The difference in plain language:
+
+- `from_estimate(value, uncertainty)` means **“I already measured or
+  calculated this value, and I know its uncertainty.”** It does not summarize
+  or average anything.
+- `from_samples(readings)` means **“I have several readings of the same
+  quantity. Calculate their mean and estimate its uncertainty.”** By default,
+  it uses the standard error of the mean. Pass
+  `uncertainty="standard_deviation"` when the spread of individual readings is
+  the quantity you want to report.
+
+`from_pm` is the older name for `from_estimate`; “pm” means plus/minus.
+`from_stdev` is retained for compatibility. New code should use
+`from_samples`, because `uncertainty="standard_error"` states the intended
+meaning directly.
+
+Recognised unit strings are parsed into physical `Unit` objects. SI prefixes,
+spelling variants and simple products, quotients and powers are supported:
+
+```python
+hundred_cm = Measurement(100, 1, unit="cm")
+two_m = Measurement(2, 0.05, unit="metre")
+total = hundred_cm + two_m  # 300 cm, with uncertainty converted to cm
+area = hundred_cm**2       # unit scale is retained as 0.0001 m²
+
+Measurement(2, unit="centimeter")
+Measurement(3, unit="m/s")
+Measurement(4, unit="MPa")
+```
+
+Stored values remain in the declared display unit. Arithmetic converts compatible
+operands and carries the unit scale through multiplication, division and powers.
+Unknown descriptive labels such as `"dB/decade"` remain display-only metadata.
 
 `relative` is a fraction (`0.02` means 2%). Absolute, relative and
 granularity contributions are combined in quadrature. Supply `granularity`
 as an **absolute standard uncertainty**, not automatically as a raw instrument
 resolution: convert the resolution to a standard uncertainty using an
-appropriate distribution first. `from_stdev` uses sample standard deviation
-(`ddof=1`); `mean_error=True` uses the standard error of the mean instead.
-Granularity is combined afterward and is not reduced by the number of readings.
+appropriate distribution first. `from_samples` uses the sample standard
+deviation (`ddof=1`) for individual-reading spread and divides it by `sqrt(n)`
+for the default standard error. Granularity is combined afterward and is not
+reduced by the number of readings.
 
 Use arrays for a series of measurements, or leave uncertainty unspecified:
 
 ```python
 from octopy import Measurement
 
-positions = Measurement.from_pm([1.0, 2.0, 3.0], [0.1, 0.1, 0.2])
-unmeasured = Measurement.from_pm([1.0, 2.0, 3.0])
+positions = Measurement([1.0, 2.0, 3.0], [0.1, 0.1, 0.2])
+unmeasured = Measurement([1.0, 2.0, 3.0])
 print(positions.value, positions.uncertainty)
 print(unmeasured.uncertainty)  # None
 ```
@@ -175,7 +231,7 @@ values outside that range use scientific notation. Choose another format or
 precision with `measurement.to_string()`:
 
 ```python
-measurement = Measurement.from_pm(2_000_000, 100_000)
+measurement = Measurement(2_000_000, 100_000)
 measurement.to_string(format="raw")                 # 2000000.000 ± 100000.000
 measurement.to_string(format="scientific", decimals=None)  # 2 x 10⁶ ± 1 x 10⁵
 measurement.to_string(unit="Pa", prefix="mega")    # 2.000 ± 0.100 MPa
@@ -191,12 +247,16 @@ measurement.set_unit("Pa", "mega")
 measurement.set_unit(None)  # clear the display unit
 ```
 
+For a recognised unit, explicit and automatic prefixes are applied to its
+scale-aware SI value. For example, `Measurement(1234, unit="Ω",
+prefix="auto")` prints with `kΩ`.
+
 Choose a different number of decimal places with `decimals=`, or pass
 `decimals=None` to retain the shortest round-trippable representation.
 
 Both `value` and `uncertainty` are NumPy arrays, including zero-dimensional
-arrays for scalar values. `from_stdev` requires at least two observations;
-pass `axis=0` or `axis=1` to summarise repeated readings in a 2D array along
+arrays for scalar values. `from_samples` requires at least two observations;
+pass `axis=0` or `axis=1` to summarize repeated readings in a 2D array along
 the chosen axis.
 
 Arithmetic (`+`, `-`, `*`, `/`, and powers) uses first-order propagation in
@@ -234,16 +294,50 @@ import pandas as pd
 from octopy import Measurement, scatter_with_residuals, finish_plot
 
 data = pd.read_csv("experiment.csv")
-distance = Measurement.from_dataframe(data, "distance", uncertainty="distance_error")
+distance = Measurement.from_dataframe(
+    data, "distance", uncertainty="distance_error", unit="m"
+)
 fig = scatter_with_residuals(data["time"], distance,
                              xlabel="Time (s)", ylabel="Distance (m)")
 finish_plot(fig, "experiment.pdf")
 ```
 
-Here, the column names are supplied to `from_dataframe`; use `relative="name"`
-for a column of fractional uncertainties, and optionally pass both
-`uncertainty` and `relative` to combine them. The CSV example needs pandas,
-which can be installed with `python -m pip install pandas`.
+Column arguments accept either exact header names or integer positions.
+Positions are zero-based, support negative indexing, and avoid the need to know
+the header text. Use `relative="name"` for a column of fractional
+uncertainties, and optionally pass both `uncertainty` and `relative` to combine
+them.
+
+When no intermediate DataFrame is needed, load the CSV directly. Any additional
+keyword arguments are forwarded to `pandas.read_csv`:
+
+```python
+distance = Measurement.from_csv(
+    "experiment.csv", 1, uncertainty=-1, unit="m"
+)
+semicolon_data = Measurement.from_csv(
+    "semicolon.csv", "distance", uncertainty="error", unit="m", sep=";"
+)
+```
+
+The CSV helpers use pandas, which is included with OctoPy.
+
+## Styling and fit output
+
+Use `apply_theme()` for a global preset (`"notebook"`, `"paper"`, or
+`"presentation"`), or style one axes in a single call:
+
+```python
+from octopy import quick_style, show_plot
+
+quick_style(ax, preset="paper", title="Position", xlabel="Time (s)",
+            ylabel="Distance (m)")
+show_plot(fig)
+```
+
+Fitting functions accept `print_summary=True`. The same option is available on
+`scatter_with_fit`, `scatter_with_bands`, and `scatter_with_residuals`; it is
+forwarded to the fitting call and prints parameters and fit statistics.
 
 `errorbar_plot` automatically uses uncertainties on `Measurement` x and y
 values. `scatter_with_fit` and `scatter_with_residuals` draw x and y

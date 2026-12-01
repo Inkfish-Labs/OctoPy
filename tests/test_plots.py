@@ -13,14 +13,20 @@ from scipy.stats import norm, t  # noqa: E402
 from octopy import (  # noqa: E402
     Measurement,
     apply_theme,
+    contour_plot,
     errorbar_plot,
     finish_plot,
+    heatmap_plot,
+    histogram_plot,
     line_plot,
+    polar_plot,
     polynomial_fit,
+    quick_style,
     scatter_plot,
     scatter_with_bands,
     scatter_with_fit,
     scatter_with_residuals,
+    show_plot,
 )
 
 
@@ -140,6 +146,45 @@ class ColormapTests(unittest.TestCase):
             scatter_plot([1, 2], [1, 2], c=[1, 2, 3])
 
 
+class PhysicsPlotTests(unittest.TestCase):
+    def tearDown(self):
+        plt.close("all")
+
+    def test_histogram_supports_density_and_measurement_values(self):
+        fig = histogram_plot(Measurement([1, 2, 2, 3], 0.1), bins=3, density=True)
+        heights = fig.axes[0].patches
+        self.assertEqual(len(heights), 3)
+        self.assertEqual(fig.axes[0].get_ylabel(), "Probability density")
+        self.assertAlmostEqual(sum(patch.get_height() * patch.get_width() for patch in heights), 1)
+        with self.assertRaisesRegex(ValueError, "one-dimensional"):
+            histogram_plot([[1, 2], [3, 4]])
+
+    def test_heatmap_supports_coordinates_and_validation(self):
+        fig = heatmap_plot([[1, 2], [3, 4]], x=[10, 20], y=[30, 40], colorbar_label="V")
+        self.assertEqual(len(fig.axes), 2)
+        self.assertEqual(fig.axes[1].get_ylabel(), "V")
+        np.testing.assert_allclose(fig.axes[0].collections[0].get_array(), [[1, 2], [3, 4]])
+        with self.assertRaisesRegex(ValueError, "both be supplied"):
+            heatmap_plot([[1, 2]], x=[10, 20])
+
+    def test_contour_supports_lines_and_labels(self):
+        z = [[0, 1], [2, 3]]
+        fig = contour_plot(z, levels=3, filled=False, labels=True, colorbar=False)
+        self.assertEqual(len(fig.axes), 1)
+        self.assertTrue(fig.axes[0].collections)
+        with self.assertRaisesRegex(ValueError, "two-dimensional"):
+            contour_plot([1, 2])
+
+    def test_polar_plot_converts_degrees_and_requires_polar_axes(self):
+        fig = polar_plot([0, 90, 180], [1, 2, 1], radial_label="Intensity")
+        ax = fig.axes[0]
+        self.assertEqual(ax.name, "polar")
+        np.testing.assert_allclose(ax.lines[0].get_xdata(), [0, np.pi / 2, np.pi])
+        _, ordinary_ax = plt.subplots()
+        with self.assertRaisesRegex(ValueError, "polar axes"):
+            polar_plot([0], [1], ax=ordinary_ax)
+
+
 class PlotTests(unittest.TestCase):
     def tearDown(self):
         plt.close("all")
@@ -151,6 +196,11 @@ class PlotTests(unittest.TestCase):
 
             apply_theme(font_family="DejaVu Sans")
             self.assertEqual(plt.rcParams["font.family"], ["DejaVu Sans"])
+
+            apply_theme(preset="paper")
+            self.assertEqual(plt.rcParams["axes.facecolor"], "white")
+            with self.assertRaisesRegex(ValueError, "preset"):
+                apply_theme(preset="unknown")
 
     def test_line_plot_returns_titled_figure(self):
         fig = line_plot([1, 2, 3], [1, 4, 9], title="T", xlabel="x", ylabel="y", show=False)
@@ -207,6 +257,15 @@ class PlotTests(unittest.TestCase):
             finish_plot(fig, show=True)
             show.assert_called_once()
 
+    def test_quick_style_and_show_plot(self):
+        fig, ax = plt.subplots()
+        line_plot([0, 1], [1, 2], ax=ax, label="line")
+        self.assertIs(quick_style(ax, title="Title", xlabel="x", legend=True), ax)
+        self.assertEqual(ax.get_title(), "Title")
+        with patch("matplotlib.pyplot.show") as show:
+            self.assertIs(show_plot(fig), fig)
+            show.assert_called_once()
+
     def test_fit_statistics_and_weighting(self):
         fit = polynomial_fit([0, 1, 2], [1, 3, 5], yerr=0.5)
         np.testing.assert_allclose(fit.coefficients, [2, 1])
@@ -218,6 +277,15 @@ class PlotTests(unittest.TestCase):
         self.assertAlmostEqual(weighted.coefficients[0], 1, places=3)
         self.assertIsNone(polynomial_fit([0, 1], [2, 2]).r_squared)
         self.assertIsNone(polynomial_fit([0, 1], [1, 2], yerr=1).reduced_chi_squared)
+
+    def test_plot_prints_fit_summary_on_request(self):
+        with patch("builtins.print") as output:
+            scatter_with_fit([0, 1, 2], [1, 3, 5], print_summary=True)
+        self.assertIn("R²", output.call_args.args[0])
+
+        with patch("builtins.print") as output:
+            polynomial_fit([0, 1, 2], [1, 3, 5], print_summary=True)
+        self.assertIn("c0 = 2", output.call_args.args[0])
 
     def test_invalid_fit_input(self):
         for x, y, kwargs in [
@@ -257,7 +325,7 @@ class PlotTests(unittest.TestCase):
         import sys
 
         code = (
-            "import matplotlib as m; before = dict(m.rcParams); import labplotlib; "
+            "import matplotlib as m; before = dict(m.rcParams); import octopy; "
             "assert dict(m.rcParams) == before"
         )
         subprocess.run([sys.executable, "-c", code], check=True)

@@ -1,7 +1,9 @@
 import unittest
 from fractions import Fraction
 
-from octopy import Unit
+import numpy as np
+
+from octopy import Measurement, Unit
 
 
 class UnitTests(unittest.TestCase):
@@ -50,8 +52,6 @@ class UnitTests(unittest.TestCase):
             self.meter**float("nan")
 
     def test_measurement_arithmetic_propagates_units_when_present(self):
-        from octopy import Measurement
-
         distance = Measurement(10, 0.1, unit=self.meter)
         duration = Measurement(2, 0.1, unit=self.second)
         speed = distance / duration
@@ -61,6 +61,31 @@ class UnitTests(unittest.TestCase):
         self.assertIsNone((Measurement(1) * Measurement(2)).unit)
         with self.assertRaisesRegex(ValueError, "incompatible units"):
             distance + duration
+
+    def test_parses_aliases_prefixes_and_scaled_powers(self):
+        cm = Unit.parse("cm")
+        centimetre = Unit.parse("centimetre")
+        area = Unit.parse("cm^2")
+
+        self.assertTrue(cm.is_compatible(self.meter))
+        self.assertEqual(cm.scale, 0.01)
+        self.assertEqual(centimetre.scale, 0.01)
+        self.assertEqual(area.scale, 0.0001)
+        self.assertEqual(area.symbol, "cm^2")
+        self.assertEqual(Unit.parse("MPa").scale, 1_000_000)
+
+    def test_scaled_measurements_convert_during_addition_and_preserve_display_units(self):
+        distance_cm = Measurement(100, 1, unit="cm")
+        distance_m = Measurement(2, 0.1, unit="m")
+
+        total = distance_cm + distance_m
+        area = distance_cm**2
+
+        np.testing.assert_allclose((total.value, total.uncertainty), (300, np.hypot(1, 10)))
+        self.assertEqual(total.unit.symbol, "cm")
+        self.assertEqual(area.unit.scale, 0.0001)
+        self.assertAlmostEqual(float(area.value * area.unit.scale), 1)
+        self.assertEqual(str(distance_cm), "100.000 ± 1.000 cm")
 
 
 if __name__ == "__main__":

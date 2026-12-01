@@ -166,6 +166,10 @@ class ModelFit:
                  for name, parameter in self.parameters.items()]
         return "\n".join(lines + fit_statistics(self))
 
+    def print_summary(self) -> None:
+        """Print the fitted parameter and statistics summary."""
+        print(self.summary())
+
 
 def fit_statistics(fit: Any) -> list:
     """Lines of text for chi-squared, reduced chi-squared, p-value and R² of a fit."""
@@ -190,6 +194,7 @@ def fit_model(
     *,
     bounds: Tuple[Any, Any] = (-np.inf, np.inf),
     maxfev: int = 20000,
+    print_summary: bool = False,
 ) -> ModelFit:
     """Fit ``model(x, *parameters)`` to y by (weighted) least squares.
 
@@ -233,9 +238,12 @@ def fit_model(
         chi_squared = float(np.sum((residuals / sigma) ** 2))
         reduced = chi_squared / dof
         p_value = float(chi2.sf(chi_squared, dof))
-    return ModelFit(
+    result = ModelFit(
         model=model, names=names, values=popt, uncertainties=np.sqrt(np.diag(pcov)),
         covariance=pcov, residuals=residuals, dof=dof,
         r_squared=None if total == 0 else float(1 - np.sum(residuals**2) / total),
         chi_squared=chi_squared, reduced_chi_squared=reduced, p_value=p_value,
     )
+    if print_summary:
+        result.print_summary()
+    return result

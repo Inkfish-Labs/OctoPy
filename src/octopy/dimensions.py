@@ -4,7 +4,7 @@ import math
 import re
 from dataclasses import dataclass
 from numbers import Real
-from typing import Any, ClassVar, Dict, Sequence, Tuple
+from typing import Any, ClassVar, Dict, Optional, Sequence, Tuple, Union
 
 _DIMENSION_COUNT = 7
 _DIMENSIONLESS = (0.0,) * _DIMENSION_COUNT
@@ -19,6 +19,18 @@ _DISPLAY_BASES = (
 )
 
 
+_SUPERSCRIPTS = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
+_SUPERSCRIPT_RUN = re.compile("[⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+")
+_FROM_SUPERSCRIPT = str.maketrans("⁻⁰¹²³⁴⁵⁶⁷⁸⁹", "-0123456789")
+
+
+def _format_exponent(exponent: float) -> str:
+    text = f"{exponent:g}"
+    if re.fullmatch(r"-?\d+", text):
+        return text.translate(_SUPERSCRIPTS)
+    return f"^{text}"
+
+
 def _format_dimensions(dimensions: Tuple[float, ...], *, symbols: bool) -> str:
     parts = []
     for index, name, symbol in _DISPLAY_BASES:
@@ -27,11 +39,20 @@ def _format_dimensions(dimensions: Tuple[float, ...], *, symbols: bool) -> str:
             continue
         part = symbol if symbols else name
         if exponent != 1:
-            part += f"^{exponent:g}"
+            part += _format_exponent(exponent)
         parts.append(part)
     if symbols:
-        return "".join(parts) or "1"
+        return " ".join(parts) or "1"
     return " ".join(parts) or "dimensionless"
+
+
+def _prefix_for_scale(scale: float) -> Optional[Tuple[str, str]]:
+    if math.isclose(scale, 1.0, rel_tol=1e-12, abs_tol=0.0):
+        return "", ""
+    for prefix_name, prefix_symbol, prefix_scale in _PREFIXES_BY_SCALE:
+        if math.isclose(scale, prefix_scale, rel_tol=1e-12, abs_tol=0.0):
+            return prefix_name, prefix_symbol
+    return None
 
 
 @dataclass(frozen=True, eq=False)
@@ -117,9 +138,13 @@ class Unit:
         if not isinstance(value, str) or not value.strip():
             raise ValueError("unit must be a non-empty string or Unit")
         original = value.strip()
-        expression = original.replace("⁻", "-").replace("−", "-")
-        expression = expression.replace("²", "^2").replace("³", "^3")
-        expression = expression.replace("per", "/").replace(" ", "")
+        expression = original.replace("−", "-")
+        expression = _SUPERSCRIPT_RUN.sub(
+            lambda m: "^" + m.group().translate(_FROM_SUPERSCRIPT), expression
+        )
+        expression = expression.replace("per", "/")
+        expression = re.sub(r"\s*([/·*])\s*", r"\1", expression.strip())
+        expression = re.sub(r"\s+", "·", expression)
 
         denominator_index = expression.find("/")
         if denominator_index != -1:
@@ -183,15 +208,15 @@ class Unit:
     def __mul__(self, other: object) -> Any:
         if not isinstance(other, Unit):
             return NotImplemented
-        if self.is_dimensionless:
+        if self.is_dimensionless and self.scale == 1:
             return other
-        if other.is_dimensionless:
+        if other.is_dimensionless and other.scale == 1:
             return self
         dimensions = tuple(a + b for a, b in zip(self.dimensions, other.dimensions))
         if self.scale != 1.0 or other.scale != 1.0:
             return self._result(
                 f"{self.name} {other.name}",
-                f"{self.symbol}{other.symbol}",
+                f"{self.symbol} {other.symbol}",
                 dimensions,
                 self.scale * other.scale,
             )
@@ -205,15 +230,18 @@ class Unit:
     def __truediv__(self, other: object) -> Any:
         if not isinstance(other, Unit):
             return NotImplemented
-        if other.is_dimensionless:
+        if other.is_dimensionless and other.scale == 1:
             return self
-        if self.is_dimensionless:
+        if self.is_dimensionless and self.scale == 1:
             return other**-1
         dimensions = tuple(a - b for a, b in zip(self.dimensions, other.dimensions))
         if self.scale != 1.0 or other.scale != 1.0:
-            return self._result(
+            denominator = other.symbol
+            if any(char in denominator for char in " ·/*"):
+                denominator = f"({denominator})"
+            return Unit(
                 f"{self.name} / {other.name}",
-                f"{self.symbol}/{other.symbol}",
+                f"{self.symbol}/{denominator}",
                 dimensions,
                 self.scale / other.scale,
             )
@@ -234,14 +262,26 @@ class Unit:
         if not math.isfinite(exponent):
             raise ValueError("power must be a finite real number")
         dimensions = tuple(value * exponent for value in self.dimensions)
-        if dimensions == _DIMENSIONLESS:
+        if exponent == 0:
             return self._result("dimensionless", "1", dimensions)
         if exponent == 1:
             return self
+        if dimensions == _DIMENSIONLESS:
+            symbol = self.symbol
+            if any(char in symbol for char in " ·/*"):
+                symbol = f"({symbol})"
+            return Unit(
+                f"{self.name}{_format_exponent(exponent)}",
+                f"{symbol}{_format_exponent(exponent)}" if symbol != "1" else "1",
+                dimensions, self.scale**exponent,
+            )
         if self.scale != 1.0:
+            symbol = self.symbol
+            if any(char in symbol for char in " ·/*"):
+                symbol = f"({symbol})"
             return self._result(
-                f"{self.name}^{exponent:g}",
-                f"{self.symbol}^{exponent:g}",
+                f"{self.name}{_format_exponent(exponent)}",
+                f"{symbol}{_format_exponent(exponent)}",
                 dimensions,
                 self.scale**exponent,
             )
@@ -258,10 +298,38 @@ class Unit:
     def __hash__(self) -> int:
         return hash(self.dimensions)
 
+    def to_string(
+        self, prefix: Optional[str] = None, *, symbols: Optional[bool] = None
+    ) -> str:
+        """Render the unit according to SI symbols and recognized derived units."""
+        if symbols is None:
+            symbols = self._display_style == "symbol"
+        unit_prefix: Optional[Tuple[str, str]] = None
+        registered = _UNIT_ALIASES.get(self.symbol) is self
+        display = self
+        if not registered:
+            derived = _DERIVED_UNITS.get(self.dimensions)
+            if derived is not None:
+                display = derived
+                relative_scale = self.scale / display.scale
+                unit_prefix = _prefix_for_scale(relative_scale)
+                if unit_prefix is None:
+                    display = self
+                    unit_prefix = None
+
+        prefix_name, explicit_symbol = (unit_prefix or ("", ""))
+        if prefix is not None:
+            prefix_name, explicit_symbol, _ = prefix_info(prefix)
+        if symbols:
+            if display is self and not registered and self.scale == 1.0:
+                label = _format_dimensions(self.dimensions, symbols=True)
+            else:
+                label = display.symbol
+            return f"{explicit_symbol}{label}"
+        return f"{prefix_name}{display.name}"
+
     def __str__(self) -> str:
-        if self._display_style == "name":
-            return self.name
-        return _format_dimensions(self.dimensions, symbols=True)
+        return self.to_string()
 
     def __repr__(self) -> str:
         return (
@@ -295,13 +363,13 @@ ohm = Unit("ohm", "Ω", (2, -3, 1, -2, 0, 0, 0))
 siemens = Unit("siemens", "S", (-2, 3, -1, 2, 0, 0, 0))
 weber = Unit("weber", "Wb", (2, -2, 1, -1, 0, 0, 0))
 lumen = Unit("lumen", "lm", (0, 0, 0, 0, 0, 0, 1))
-lux = Unit("lux", "lx", (0, 0, 0, 0, 0, 0, 1))
+lux = Unit("lux", "lx", (-2, 0, 0, 0, 0, 0, 1))
 becquerel = Unit("becquerel", "Bq", (0, -1, 0, 0, 0, 0, 0))
 radian = Unit("radian", "rad", (0, 0, 0, 0, 0, 0, 0))
 degree = Unit("degree", "°", (0, 0, 0, 0, 0, 0, 0), math.pi / 180)
-gray = Unit("gray", "Gy", (2, 0, -2, 0, 0, 0, 0))
-sievert = Unit("sievert", "Sv", (2, 0, -2, 0, 0, 0, 0))
-katal = Unit("katal", "kat", (0, 0, -1, 0, 0, 1, 0))
+gray = Unit("gray", "Gy", (2, -2, 0, 0, 0, 0, 0))
+sievert = Unit("sievert", "Sv", (2, -2, 0, 0, 0, 0, 0))
+katal = Unit("katal", "kat", (0, -1, 0, 0, 0, 1, 0))
 
 gram = Unit("gram", "g", (0, 0, 1, 0, 0, 0, 0), 0.001)
 
@@ -365,6 +433,48 @@ _PREFIX_SYMBOLS = {
     "zetta": "Z", "yotta": "Y", "ronna": "R", "quetta": "Q",
 }
 
+_PREFIXES_BY_SCALE = tuple(
+    (prefix_name, _PREFIX_SYMBOLS[prefix_name], scale)
+    for prefix, (prefix_name, scale) in _SI_PREFIXES.items()
+    if prefix == prefix_name
+)
+
+
+def prefix_info(prefix: str) -> Tuple[str, str, float]:
+    """Return the full name, symbol, and scale for an SI prefix."""
+    if prefix == "auto":
+        raise ValueError("auto prefix has no fixed symbol or scale")
+    if not isinstance(prefix, str):
+        raise ValueError(f"unsupported SI prefix: {prefix}")
+    details = _SI_PREFIXES.get(prefix)
+    if details is None:
+        raise ValueError(f"unsupported SI prefix: {prefix}")
+    prefix_name, scale = details
+    return prefix_name, _PREFIX_SYMBOLS[prefix_name], scale
+
+
+def valid_prefix(prefix: Any) -> bool:
+    """Return whether ``prefix`` is an SI prefix or automatic prefixing."""
+    return isinstance(prefix, str) and (
+        prefix == "auto" or prefix in _SI_PREFIXES
+    )
+
+
+def auto_prefix(largest: float) -> Tuple[str, float]:
+    """Choose an engineering prefix for the largest displayed magnitude."""
+    if largest == 0:
+        return "", 1.0
+    exponent = int(math.floor(math.log10(largest) / 3) * 3)
+    exponent = max(-30, min(30, exponent))
+    if exponent == 0:
+        return "", 1.0
+    for prefix_name, prefix_symbol, scale in _PREFIXES_BY_SCALE:
+        exponent_for_scale = round(math.log10(scale))
+        if exponent_for_scale == exponent and exponent % 3 == 0:
+            return prefix_symbol, scale
+    raise ValueError(f"no SI prefix supports exponent {exponent}")
+
+
 _UNIT_ALIASES: Dict[str, Unit] = {}
 
 
@@ -407,3 +517,48 @@ for _unit, _aliases in (
     (katal, ()),
 ):
     _register(_unit, *_aliases)
+
+_DERIVED_UNITS = {}
+for _unit in (
+    hertz,
+    newton,
+    pascal,
+    joule,
+    watt,
+    coulomb,
+    volt,
+    farad,
+    ohm,
+    siemens,
+    weber,
+    tesla,
+    henry,
+    becquerel,
+    gray,
+    lux,
+    katal,
+):
+    _DERIVED_UNITS.setdefault(_unit.dimensions, _unit)
+
+
+def format_unit(
+    unit: Optional[Union[str, Unit]],
+    prefix: Optional[str] = None,
+    *,
+    include_separator: bool = False,
+) -> str:
+    """Render a unit or custom label, optionally with an SI prefix."""
+    if unit is None:
+        if prefix is not None:
+            raise ValueError("prefix requires a unit")
+        return ""
+    if isinstance(unit, Unit):
+        label = unit.to_string(prefix, symbols=True)
+    elif isinstance(unit, str) and unit.strip():
+        prefix_symbol = prefix_info(prefix)[1] if prefix else ""
+        label = f"{prefix_symbol}{unit.strip()}"
+    else:
+        raise ValueError("unit must be a Unit, a non-empty string, or None")
+    if include_separator and label and label != "°":
+        return f" {label}"
+    return label

@@ -216,15 +216,17 @@ class MeasurementFunctionTests(unittest.TestCase):
     def test_unit_aware_formatting(self):
         r = Measurement(1234.0, 56.0, unit="Ω", prefix="auto")
 
-        self.assertEqual(r.to_string(uncertainty_digits=1), "1.23 ± 0.06 kΩ")
+        self.assertEqual(r.to_string(uncertainty_digits=1), "(1.23 ± 0.06) kΩ")
         self.assertEqual(Measurement(1.23e-6, 4e-8).to_string(uncertainty_digits=1, unit="F",
-                                                               prefix="auto"), "1.23 ± 0.04 µF")
+                                                               prefix="auto"), "(1.23 ± 0.04) µF")
         self.assertEqual(Measurement(1.23e-6, 4e-8).to_string(uncertainty_digits=2, unit="F",
-                                                               prefix="auto"), "1.230 ± 0.040 µF")
+                                                               prefix="auto"), "(1.230 ± 0.040) µF")
         self.assertEqual(Measurement(1.2, 0.1).to_string(uncertainty_digits=1), "1.2 ± 0.1")
         self.assertEqual(Measurement(0.0123, 0.00096).to_string(uncertainty_digits=1), "0.012 ± 0.001")
         self.assertEqual(Measurement(1.5e-5, 2e-7).to_string(uncertainty_digits=1),
-                         "(1.50 ± 0.02) x 10⁻⁵")
+                         "(1.50 ± 0.02) × 10⁻⁵")
+        self.assertEqual(Measurement(1e-14, 0.9, unit="cm").to_string(uncertainty_digits=2),
+                         "(0.00 ± 0.90) cm")
         with self.assertRaises(ValueError):
             Measurement([1.0, 2.0], 0.1).to_string(uncertainty_digits=1)
         with self.assertRaises(ValueError):

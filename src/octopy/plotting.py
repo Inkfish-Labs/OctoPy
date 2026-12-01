@@ -17,11 +17,13 @@ from .fitting import (
     PlotErrors,
     PolynomialFit,
     _data,
+    _data_unit,
     _errors,
+    _format_parameter,
     fit_data,
     fit_statistics,
 )
-from .measurement import unpack_measurements
+from .measurement import Measurement, unpack_measurements
 from .styling import PathLike, add_colorbar, finish_plot, get_cmap, style_axis
 
 Size = Tuple[float, float]
@@ -156,11 +158,10 @@ def _fit_bands(x, fit_x, fit, yerr, confidence_band, prediction_band, confidence
 
 
 def annotate_fit(ax: Axes, fit: Any, color: Optional[str] = None) -> None:
-    """Add a text box with the fit parameters (model fits) and χ², reduced χ², p and R²."""
+    """Add a text box with fit parameters, χ², reduced χ², p and R²."""
     lines = []
-    if isinstance(fit, ModelFit):
-        lines += [f"{name} = {parameter.to_string(uncertainty_digits=2)}"
-                  for name, parameter in fit.parameters.items()]
+    if isinstance(fit, (ModelFit, PolynomialFit)):
+        lines += [_format_parameter(name, parameter) for name, parameter in fit.parameters.items()]
     lines += fit_statistics(fit)
     if not lines:
         return
@@ -519,7 +520,9 @@ def _scatter_fit(
             _, xerr = unpack_measurements(x)
     x_values, y_values = _data(x, y)
     fit = fit_data(
-        x_values, y_values, model, degree, yerr, p0, print_summary=print_summary
+        Measurement(x_values, unit=_data_unit(x)),
+        Measurement(y_values, unit=_data_unit(y)),
+        model, degree, yerr, p0, print_summary=print_summary,
     )
     plot_yerr = None if yerr is None else _plot_errors(yerr, x_values.size, "yerr")
     plot_xerr = None if xerr is None else _plot_errors(xerr, x_values.size, "xerr")
@@ -659,7 +662,7 @@ def scatter_with_residuals(
     x_values, y_values = _data(x, y)
     color, fit_color = _series_colors(ax, color, fit_color)
     _, fit = _scatter_fit(
-        x_values, y_values, degree, title, None, ylabel, label_slope, True, figsize, ax, yerr,
+        x, y, degree, title, None, ylabel, label_slope, True, figsize, ax, yerr,
         xerr, False, model, p0, show_stats, print_summary, label, color, fit_color, marker,
         xscale, yscale,
         False, False, 0.95, None, None, None,

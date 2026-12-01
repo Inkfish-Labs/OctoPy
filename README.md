@@ -121,23 +121,47 @@ built-in named models: `exponential_decay`, `exponential_rise`, `lorentzian`,
 The plotting helpers use this same mechanism, so `model` and `degree` have the
 same meaning in `fit_data`, `scatter_with_fit`, and `scatter_with_residuals`.
 
-`polynomial_fit` returns coefficients in descending power order, residuals
-(`observed - predicted`), unweighted R², and, when `yerr` is supplied,
-chi-squared and reduced chi-squared. Fits minimize squared residuals divided
-by `yerr**2`: use independent, positive one-standard-deviation uncertainties,
-not variances. Reduced chi-squared requires more measurements than fitted
-parameters; it and R² are `None` when undefined. Fits do not account for
-uncertainties in x, correlated errors, or systematic errors. Residual error
-bars display the supplied measurement uncertainties, not fitted-residual
-uncertainties. A good R² alone does not establish that a model is appropriate.
+`polynomial_fit` returns coefficients in descending power order, their covariance
+and standard uncertainties, residuals (`observed - predicted`), unweighted R²,
+and, when `yerr` is supplied, chi-squared and reduced chi-squared. For a linear
+fit, `result.slope` and `result.intercept` are `Measurement` objects whose
+uncertainties can be propagated into subsequent calculations. With supplied y
+uncertainties, the coefficient covariance is absolute; without them, it is
+estimated from the residual scatter when degrees of freedom are available.
+When both inputs have recognised `Measurement` units, a coefficient of
+`x**n` has units of y divided by x to the power n, including any unit scale.
+The intercept retains the y unit even when the x unit is absent. If either
+unit is unknown, the other coefficient units are left unspecified; arbitrary
+model parameters cannot be assigned units from the inputs alone. A column of
+scalar measurements must use consistent units and scales.
+
+```python
+import numpy as np
+from octopy import Measurement, polynomial_fit
+
+length = Measurement([0.25, 0.40, 0.55, 0.70, 0.85, 1.00], unit="m")
+period = Measurement([1.01, 1.27, 1.48, 1.68, 1.85, 2.01], 0.02, unit="s")
+fit = polynomial_fit(length, period**2)
+fit.print_summary()  # m = (4.015 ± 0.094) m⁻¹ s²
+gravity = 4 * np.pi**2 / fit.slope
+print(gravity.to_string(uncertainty_digits=2))  # (9.83 ± 0.23) m s⁻²
+```
+
+Fits minimize squared residuals divided by `yerr**2`: use independent, positive
+one-standard-deviation uncertainties, not variances. Reduced chi-squared
+requires more measurements than fitted parameters; it and R² are `None` when
+undefined. Fits do not account for uncertainties in x, correlated errors, or
+systematic errors. Residual error bars display the supplied measurement
+uncertainties, not fitted-residual uncertainties. A good R² alone does not
+establish that a model is appropriate.
 
 ```python
 from octopy import fit_data, polynomial_fit
 
 result = polynomial_fit([0, 1, 2, 3], [0.1, 2.0, 4.2, 5.9],
                         degree=1, yerr=[0.2, 0.2, 0.3, 0.2])
-slope, intercept = result.coefficients
-print("Slope:", slope, "intercept:", intercept)
+print("Slope:", result.slope, "intercept:", result.intercept)
+print(result.summary())
 print("Residuals:", result.residuals)
 print("R²:", result.r_squared)
 print("Chi-squared:", result.chi_squared)
@@ -238,6 +262,19 @@ Measurement(4, unit="MPa")
 Stored values remain in the declared display unit. Arithmetic converts compatible
 operands and carries the unit scale through multiplication, division and powers.
 Unknown descriptive labels such as `"dB/decade"` remain display-only metadata.
+Unit output follows SI spacing and selects a recognised derived unit when the
+dimensions match:
+
+```python
+force = Measurement(12, unit="m kg s⁻²")
+str(force)  # 12.000 N
+str(Measurement(3, unit="m kg s⁻¹"))  # 3.000 m kg s⁻¹
+```
+
+All unit and prefix formatting lives in `octopy.dimensions`
+(`Unit.to_string(prefix=None, symbols=None)`), so `str(unit)` and
+`Measurement` output always agree. `Unit.set_display_style("symbol")` switches
+`str(unit)` from names (`newton`) to symbols (`N`).
 
 `relative` is a fraction (`0.02` means 2%). Absolute, relative and
 granularity contributions are combined in quadrature. Supply `granularity`
@@ -267,8 +304,8 @@ precision with `measurement.to_string()`:
 ```python
 measurement = Measurement(2_000_000, 100_000)
 measurement.to_string(format="raw")                 # 2000000.000 ± 100000.000
-measurement.to_string(format="scientific", decimals=None)  # 2 x 10⁶ ± 1 x 10⁵
-measurement.to_string(unit="Pa", prefix="mega")    # 2.000 ± 0.100 MPa
+measurement.to_string(format="scientific", decimals=None)  # 2 × 10⁶ ± 1 × 10⁵
+measurement.to_string(unit="Pa", prefix="mega")    # (2.000 ± 0.100) MPa
 ```
 
 SI prefixes rescale only the displayed value and uncertainty; stored values

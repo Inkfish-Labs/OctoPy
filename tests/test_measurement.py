@@ -6,6 +6,7 @@ import pandas as pd
 
 from octopy import (
     Measurement,
+    Unit,
     arccos,
     arcsin,
     arctan,
@@ -131,17 +132,25 @@ class MeasurementTests(unittest.TestCase):
         self.assertEqual(str(Measurement(4)), "4.000")
         self.assertEqual(str(Measurement(4, 0.2)), "4.000 ± 0.200")
 
+    def test_computed_unit_strings_use_derived_si_units(self):
+        force = Measurement(12, 0.5, unit=Unit.parse("m kg s⁻²"))
+        momentum = Measurement(3, unit=Unit.parse("m kg s⁻¹"))
+
+        self.assertEqual(str(force), "(12.000 ± 0.500) N")
+        self.assertEqual(force.to_string(prefix="milli"), "(1.200 × 10⁴ ± 500.000) mN")
+        self.assertEqual(str(momentum), "3.000 m kg s⁻¹")
+
     def test_selectable_string_formats_and_si_prefixes_do_not_change_math(self):
         measurement = Measurement(2_000_000, 100_000)
         self.assertEqual(measurement.to_string(format="raw"), "2000000.000 ± 100000.000")
-        self.assertEqual(measurement.to_string(), "2.000 x 10⁶ ± 1.000 x 10⁵")
+        self.assertEqual(measurement.to_string(), "2.000 × 10⁶ ± 1.000 × 10⁵")
         self.assertEqual(
             Measurement(4).to_string(format="scientific"),
-            "4.000 x 10⁰",
+            "4.000 × 10⁰",
         )
         self.assertEqual(
             measurement.to_string(unit="Pa", prefix="mega"),
-            "2.000 ± 0.100 MPa",
+            "(2.000 ± 0.100) MPa",
         )
         self.assertEqual(
             Measurement(2_000_000_000).to_string(unit="Pa", prefix="G"),
@@ -149,29 +158,29 @@ class MeasurementTests(unittest.TestCase):
         )
         self.assertEqual(Measurement(999).to_string(), "999.000")
         self.assertEqual(Measurement(0.001).to_string(), "0.001")
-        self.assertEqual(Measurement(0.0001).to_string(), "1.000 x 10⁻⁴")
-        self.assertEqual(measurement.to_string(decimals=1), "2.0 x 10⁶ ± 1.0 x 10⁵")
-        self.assertEqual(measurement.to_string(decimals=None), "2 x 10⁶ ± 1 x 10⁵")
+        self.assertEqual(Measurement(0.0001).to_string(), "1.000 × 10⁻⁴")
+        self.assertEqual(measurement.to_string(decimals=1), "2.0 × 10⁶ ± 1.0 × 10⁵")
+        self.assertEqual(measurement.to_string(decimals=None), "2 × 10⁶ ± 1 × 10⁵")
         self.assertEqual(measurement.value, 2_000_000)
         self.assertEqual((measurement + Measurement(1)).value, 2_000_001)
 
     def test_stored_display_units_do_not_affect_arithmetic(self):
         measurement = Measurement(2_000_000, 100_000)
         measurement.set_unit("Pa", "mega")
-        self.assertEqual(str(measurement), "2.000 ± 0.100 MPa")
+        self.assertEqual(str(measurement), "(2.000 ± 0.100) MPa")
         self.assertEqual(measurement.unit.symbol, "Pa")
         self.assertEqual(measurement.prefix, "mega")
         self.assertEqual((measurement + Measurement(1)).unit.symbol, "Pa")
         self.assertEqual(measurement.value, 2_000_000)
 
         measurement.set_unit("m")
-        self.assertEqual(str(measurement), "2.000 x 10⁶ ± 1.000 x 10⁵ m")
+        self.assertEqual(str(measurement), "(2.000 × 10⁶ ± 1.000 × 10⁵) m")
         measurement.set_unit(None)
         self.assertIsNone(measurement.unit)
-        self.assertEqual(str(measurement), "2.000 x 10⁶ ± 1.000 x 10⁵")
+        self.assertEqual(str(measurement), "2.000 × 10⁶ ± 1.000 × 10⁵")
 
     def test_scientific_rounding_normalizes_exponent(self):
-        self.assertEqual(Measurement(9_999).to_string(decimals=0), "1 x 10⁴")
+        self.assertEqual(Measurement(9_999).to_string(decimals=0), "1 × 10⁴")
 
     def test_string_format_rejects_invalid_options(self):
         with self.assertRaisesRegex(ValueError, "prefix requires"):
@@ -266,7 +275,7 @@ class MeasurementTests(unittest.TestCase):
             float(result.uncertainty), np.cos(np.deg2rad(30)) * np.deg2rad(1)
         )
         self.assertIsNone(result.unit)
-        self.assertEqual(str(angle), "30.000 ± 1.000 °")
+        self.assertEqual(str(angle), "(30.000 ± 1.000)°")
 
     def test_hyperbolic_trigonometry_accepts_radians_degrees_and_angle_units(self):
         self.assertAlmostEqual(float(sinh(1).value), np.sinh(1))

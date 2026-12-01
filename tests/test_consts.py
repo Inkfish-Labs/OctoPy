@@ -33,10 +33,10 @@ def test_constant_units_participate_in_measurement_arithmetic():
 
 def test_unit_display_style():
     speed = consts.c.unit
-    assert str(speed) == "metre second^-1"
+    assert str(speed) == "metre second⁻¹"
     Unit.set_display_style("symbol")
     try:
-        assert str(speed) == "ms^-1"
+        assert str(speed) == "m s⁻¹"
     finally:
         Unit.set_display_style("name")
 
@@ -59,4 +59,4 @@ def test_direct_execution_lists_constants():
     )
     assert "kb = " in result.stdout
     assert "1.380649e-23" in result.stdout
-    assert "metre second^-2" in result.stdout
+    assert "metre second⁻²" in result.stdout

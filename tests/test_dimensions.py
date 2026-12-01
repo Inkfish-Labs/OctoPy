@@ -15,13 +15,13 @@ class UnitTests(unittest.TestCase):
         speed = self.meter / self.second
         self.assertEqual(speed.dimensions, (1, -1, 0, 0, 0, 0, 0))
         self.assertEqual(speed.vector, speed.dimensions)
-        self.assertEqual(str(speed), "metre second^-1")
+        self.assertEqual(str(speed), "metre second⁻¹")
         named_speed = Unit("fard", "m/s", speed.vector)
         self.assertEqual(str(named_speed), "fard")
         Unit.set_display_style("symbol")
         try:
-            self.assertEqual(str(speed), "ms^-1")
-            self.assertEqual(str(named_speed), "ms^-1")
+            self.assertEqual(str(speed), "m s⁻¹")
+            self.assertEqual(str(named_speed), "m s⁻¹")
         finally:
             Unit.set_display_style("name")
 
@@ -31,6 +31,20 @@ class UnitTests(unittest.TestCase):
         self.assertEqual(acceleration.dimensions, (1, -2, 0, 0, 0, 0, 0))
         self.assertEqual((speed * self.second).dimensions, self.meter.dimensions)
         self.assertTrue((self.meter / self.meter).is_dimensionless)
+
+    def test_derived_units_are_used_when_dimensions_match(self):
+        force = self.meter * Unit.parse("kg") / self.second**2
+        higher_order = force / self.second
+
+        self.assertEqual(str(force), "newton")
+        self.assertEqual(force.to_string(prefix="k"), "kilonewton")
+        Unit.set_display_style("symbol")
+        try:
+            self.assertEqual(str(force), "N")
+            self.assertEqual(str(higher_order), "m kg s⁻³")
+            self.assertEqual(force.to_string(prefix="k"), "kN")
+        finally:
+            Unit.set_display_style("name")
 
     def test_powers_and_dimension_compatibility(self):
         area = self.meter**2
@@ -71,8 +85,10 @@ class UnitTests(unittest.TestCase):
         self.assertEqual(cm.scale, 0.01)
         self.assertEqual(centimetre.scale, 0.01)
         self.assertEqual(area.scale, 0.0001)
-        self.assertEqual(area.symbol, "cm^2")
+        self.assertEqual(area.symbol, "cm²")
         self.assertEqual(Unit.parse("MPa").scale, 1_000_000)
+        self.assertEqual(Unit.parse("m s⁻²").vector, (1, -2, 0, 0, 0, 0, 0))
+        self.assertEqual(Unit.parse("m · s⁻²").vector, (1, -2, 0, 0, 0, 0, 0))
 
     def test_scaled_measurements_convert_during_addition_and_preserve_display_units(self):
         distance_cm = Measurement(100, 1, unit="cm")
@@ -85,7 +101,7 @@ class UnitTests(unittest.TestCase):
         self.assertEqual(total.unit.symbol, "cm")
         self.assertEqual(area.unit.scale, 0.0001)
         self.assertAlmostEqual(float(area.value * area.unit.scale), 1)
-        self.assertEqual(str(distance_cm), "100.000 ± 1.000 cm")
+        self.assertEqual(str(distance_cm), "(100.000 ± 1.000) cm")
 
     def test_degrees_are_a_scaled_dimensionless_angle_unit(self):
         degree = Unit.parse("degrees")
@@ -99,6 +115,13 @@ class UnitTests(unittest.TestCase):
             float(Measurement(180, 2, unit="deg").to("rad").uncertainty),
             2 * np.pi / 180,
         )
+        self.assertAlmostEqual((degree**2).scale, (np.pi / 180)**2)
+        self.assertEqual((degree**2).symbol, "°²")
+
+    def test_derived_unit_dimensions_follow_si(self):
+        self.assertEqual(Unit.parse("lx").vector, (-2, 0, 0, 0, 0, 0, 1))
+        self.assertEqual(Unit.parse("Gy").vector, (2, -2, 0, 0, 0, 0, 0))
+        self.assertEqual(Unit.parse("kat").vector, (0, -1, 0, 0, 0, 1, 0))
 
 
 if __name__ == "__main__":

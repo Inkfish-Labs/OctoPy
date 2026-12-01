@@ -289,13 +289,28 @@ class PlotTests(unittest.TestCase):
         fit = polynomial_fit([0, 1, 2], [1, 3, 5], yerr=0.5)
         np.testing.assert_allclose(fit.coefficients, [2, 1])
         np.testing.assert_allclose(fit.residuals, [0, 0, 0], atol=1e-12)
+        np.testing.assert_allclose(fit.uncertainties, [0.35355339, 0.45643546])
+        self.assertAlmostEqual(fit.slope.value, 2.0)
+        self.assertAlmostEqual(fit.intercept.value, 1.0)
         self.assertAlmostEqual(fit.r_squared, 1.0)
         self.assertAlmostEqual(fit.chi_squared, 0.0)
         self.assertAlmostEqual(fit.reduced_chi_squared, 0.0)
+        self.assertIn("m = 2.00 ± 0.35", fit.summary())
+        self.assertIn("c = 1.00 ± 0.46", fit.summary())
         weighted = polynomial_fit([0, 1, 2], [0, 1, 10], yerr=[0.1, 0.1, 100])
         self.assertAlmostEqual(weighted.coefficients[0], 1, places=3)
         self.assertIsNone(polynomial_fit([0, 1], [2, 2]).r_squared)
-        self.assertIsNone(polynomial_fit([0, 1], [1, 2], yerr=1).reduced_chi_squared)
+        determined = polynomial_fit([0, 1], [1, 2], yerr=1)
+        self.assertIsNone(determined.reduced_chi_squared)
+        self.assertIsNotNone(determined.uncertainties)
+        exact_unweighted = polynomial_fit([0, 1], [1, 2])
+        self.assertIsNone(exact_unweighted.uncertainties)
+        self.assertIn("m = 1", exact_unweighted.summary())
+
+        quadratic = polynomial_fit([0, 1, 2, 3], [2, 4, 10, 20], degree=2)
+        with self.assertRaisesRegex(ValueError, "linear fit"):
+            quadratic.slope
+        self.assertIn("c0 =", quadratic.summary())
 
     def test_plot_prints_fit_summary_on_request(self):
         with patch("builtins.print") as output:
@@ -304,7 +319,68 @@ class PlotTests(unittest.TestCase):
 
         with patch("builtins.print") as output:
             polynomial_fit([0, 1, 2], [1, 3, 5], print_summary=True)
-        self.assertIn("c0 = 2", output.call_args.args[0])
+        self.assertIn("m = ", output.call_args.args[0])
+        self.assertIn(" ± ", output.call_args.args[0])
+
+    def test_polynomial_parameter_units_and_gravity(self):
+        length = Measurement([0.25, 0.40, 0.55, 0.70, 0.85, 1.00], unit="m")
+        period = Measurement([1.01, 1.27, 1.48, 1.68, 1.85, 2.01], 0.02, unit="s")
+        fit = polynomial_fit(length, period**2)
+        self.assertEqual(fit.slope.unit.symbol, "m⁻¹ s²")
+        self.assertEqual(fit.intercept.unit.symbol, "s²")
+        self.assertIn("m = (4.015 ± 0.094) m⁻¹ s²", fit.summary())
+        self.assertIn("c = (0.009 ± 0.053) s²", fit.summary())
+        gravity = 4 * np.pi**2 / fit.slope
+        self.assertEqual(gravity.to_string(uncertainty_digits=2), "(9.83 ± 0.23) m s⁻²")
+        self.assertAlmostEqual(float(gravity.to("m/s²").value), 9.8327, places=3)
+
+        quadratic = polynomial_fit(length, period**2, degree=2)
+        self.assertEqual(
+            [parameter.unit.symbol for parameter in quadratic.parameters.values()],
+            ["m⁻² s²", "m⁻¹ s²", "s²"],
+        )
+        self.assertIsNone(polynomial_fit([0, 1, 2], period.value[:3]).slope.unit)
+        known_y = polynomial_fit([0, 1, 2], Measurement([1, 2, 3], unit="s"))
+        self.assertIsNone(known_y.slope.unit)
+        self.assertEqual(known_y.intercept.unit.symbol, "s")
+        no_errors = polynomial_fit(Measurement([0, 1], unit="m"),
+                                   Measurement([1, 3], unit="s"))
+        self.assertIn("m = 2.000000 m⁻¹ s", no_errors.summary())
+
+    def test_scaled_fit_units_and_measurement_columns(self):
+        x = Measurement([0, 1, 2], unit="m")
+        y = Measurement([0, 100, 200], 1, unit="cm")
+        fit = polynomial_fit(x, y)
+        self.assertEqual(fit.slope.unit.symbol, "cm/m")
+        self.assertAlmostEqual(fit.slope.unit.scale, 0.01)
+        self.assertAlmostEqual(float(fit.slope.to("1").value), 1.0)
+        self.assertAlmostEqual(float((1 / fit.slope).value), 1.0)
+        self.assertAlmostEqual(float((1 / fit.slope).uncertainty), 0.0070710678)
+
+        xs = [Measurement(v, unit="cm") for v in [0, 1, 2]]
+        ys = [Measurement(v, 0.1, unit="s") for v in [1, 3, 5]]
+        self.assertEqual(polynomial_fit(xs, ys).slope.unit.symbol, "s/cm")
+        xs[1] = Measurement(1, unit="m")
+        with self.assertRaisesRegex(ValueError, "same units and scale"):
+            polynomial_fit(xs, ys)
+        tiny = polynomial_fit([0, 1, 2], [0, 1, 2], yerr=1e-16)
+        self.assertGreater(float(tiny.slope.uncertainty), 0)
+
+    def test_plot_fit_units_with_and_without_inferred_errors(self):
+        x = Measurement([0, 1, 2, 3], unit="m")
+        y = Measurement([1, 3, 5, 7], 0.2, unit="s")
+        for plot in (scatter_with_fit, scatter_with_bands, scatter_with_residuals):
+            for use_errors in (True, False):
+                with self.subTest(plot=plot.__name__, use_errors=use_errors):
+                    with patch("builtins.print") as output:
+                        fig = plot(x, y, show_stats=True, print_summary=True,
+                                   use_errors=use_errors)
+                    summary = output.call_args.args[0]
+                    self.assertIn("m⁻¹ s", summary)
+                    self.assertIn(" s", summary)
+                    self.assertEqual("χ²" in summary, use_errors)
+                    self.assertIn("m⁻¹ s", fig.axes[0].texts[0].get_text())
+                    plt.close(fig)
 
     def test_invalid_fit_input(self):
         for x, y, kwargs in [

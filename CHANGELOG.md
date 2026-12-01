@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.18.1
+
+### Added
+- Added polynomial coefficient covariance and uncertainty propagation. Linear
+  fit summaries now report `m` and `c`, with slope and intercept available as
+  `Measurement` objects.
+- Polynomial parameters inherit units from measurement inputs, including in
+  plot annotations and summaries.
+- `Unit.to_string()` and the `prefix_info`, `valid_prefix`, `auto_prefix` and
+  `format_unit` helpers in `octopy.dimensions` now own all unit and SI prefix
+  formatting.
+
+### Changed
+- Measurement formatting uses SI-style unit spacing, parentheses around
+  quantities with uncertainties, and the multiplication sign in scientific notation.
+- Unit symbols are printed space-separated with superscript exponents
+  (`m kg s⁻²`, not `mkgs⁻²`).
+- Units whose dimensions match a named SI derived unit are displayed as that
+  unit, with a prefix where the scale allows (e.g. `m kg s⁻²` prints as `N`,
+  and a scale of 1000 as `kN`). Arithmetic and conversion are unchanged.
+- `Measurement` formatting reuses the unit formatting in `octopy.dimensions`
+  instead of maintaining its own prefix tables and unit labels.
+
+### Fixed
+- Minor bug fixes and improvements in `Measurement` formatting.
+- Corrected the dimensions of `lux`, `gray`, `sievert` and `katal`.
+
 ## 0.18.0
 
 ### Added

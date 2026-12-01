@@ -6,38 +6,19 @@ from typing import Any, Literal, Optional, Union
 
 import numpy as np
 
-from .dimensions import Unit, degree, dimensionless, radian
+from .dimensions import (
+    Unit,
+    auto_prefix,
+    degree,
+    dimensionless,
+    format_unit,
+    prefix_info,
+    radian,
+    valid_prefix,
+)
 
 Numeric = Union[float, np.ndarray]
 Column = Union[str, int]
-
-_SI_PREFIXES = {
-    "quecto": ("q", -30), "q": ("q", -30),
-    "ronto": ("r", -27), "r": ("r", -27),
-    "yocto": ("y", -24), "y": ("y", -24),
-    "zepto": ("z", -21), "z": ("z", -21),
-    "atto": ("a", -18), "a": ("a", -18),
-    "femto": ("f", -15), "f": ("f", -15),
-    "pico": ("p", -12), "p": ("p", -12),
-    "nano": ("n", -9), "n": ("n", -9),
-    "micro": ("µ", -6), "µ": ("µ", -6), "μ": ("µ", -6), "u": ("µ", -6),
-    "milli": ("m", -3), "m": ("m", -3),
-    "centi": ("c", -2), "c": ("c", -2),
-    "deci": ("d", -1), "d": ("d", -1),
-    "deca": ("da", 1), "da": ("da", 1),
-    "hecto": ("h", 2), "h": ("h", 2),
-    "kilo": ("k", 3), "k": ("k", 3),
-    "mega": ("M", 6), "M": ("M", 6),
-    "giga": ("G", 9), "G": ("G", 9),
-    "tera": ("T", 12), "T": ("T", 12),
-    "peta": ("P", 15), "P": ("P", 15),
-    "exa": ("E", 18), "E": ("E", 18),
-    "zetta": ("Z", 21), "Z": ("Z", 21),
-    "yotta": ("Y", 24), "Y": ("Y", 24),
-    "ronna": ("R", 27), "R": ("R", 27),
-    "quetta": ("Q", 30), "Q": ("Q", 30),
-}
-
 
 def _numeric(value: Any, name: str) -> np.ndarray:
     result = np.asarray(value, dtype=float)
@@ -81,26 +62,7 @@ def _measurement_unit(unit: Optional[Union[str, Unit]]) -> Optional[Union[str, U
         return text
 
 
-_ENGINEERING_PREFIXES = {
-    -30: "q", -27: "r", -24: "y", -21: "z", -18: "a", -15: "f", -12: "p", -9: "n",
-    -6: "µ", -3: "m", 0: "", 3: "k", 6: "M", 9: "G", 12: "T", 15: "P", 18: "E",
-    21: "Z", 24: "Y", 27: "R", 30: "Q",
-}
 _SUPERSCRIPT = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
-
-
-def _valid_prefix(prefix: Any) -> bool:
-    return isinstance(prefix, str) and (prefix == "auto" or prefix in _SI_PREFIXES)
-
-
-def _auto_prefix(values: np.ndarray) -> tuple:
-    """Return the symbol and scale of the multiple-of-three prefix that suits the largest value."""
-    largest = float(np.max(np.abs(values))) if values.size else 0.0
-    if largest == 0:
-        return "", 1.0
-    exponent = int(np.floor(np.log10(largest) / 3) * 3)
-    exponent = max(-30, min(30, exponent))
-    return _ENGINEERING_PREFIXES[exponent], 10.0**exponent
 
 
 def _format_rounded(value: np.ndarray, uncertainty: Optional[np.ndarray], digits: int,
@@ -111,12 +73,12 @@ def _format_rounded(value: np.ndarray, uncertainty: Optional[np.ndarray], digits
     if uncertainty is None:
         raise ValueError("uncertainty_digits requires an uncertainty")
     v, u = float(value), float(uncertainty)
+    reference = max(abs(v), u)
     scientific = notation == "scientific" or (
-        notation == "auto" and v != 0 and not 1e-3 <= abs(v) < 1e3
+        notation == "auto" and reference != 0 and not 1e-3 <= reference < 1e3
     )
     exponent = 0
     if scientific:
-        reference = abs(v) if v != 0 else u
         exponent = int(np.floor(np.log10(reference))) if reference > 0 else 0
         v, u = v / 10.0**exponent, u / 10.0**exponent
     if u > 0:
@@ -128,7 +90,7 @@ def _format_rounded(value: np.ndarray, uncertainty: Optional[np.ndarray], digits
         places = 3
     text = f"{v:.{places}f} ± {u:.{places}f}"
     if scientific:
-        return f"({text}) x 10{str(exponent).translate(_SUPERSCRIPT)}"
+        return f"({text}) × 10{str(exponent).translate(_SUPERSCRIPT)}"
     return text
 
 
@@ -165,7 +127,7 @@ class Measurement:
         if self.prefix is not None:
             if self.unit is None:
                 raise ValueError("prefix requires a unit")
-            if not _valid_prefix(self.prefix):
+            if not valid_prefix(self.prefix):
                 raise ValueError(f"unsupported SI prefix: {self.prefix}")
 
     @classmethod
@@ -473,7 +435,7 @@ class Measurement:
 
         ``prefix="auto"`` picks the multiple-of-three SI prefix that suits the
         magnitude. ``uncertainty_digits`` rounds a scalar's uncertainty to that
-        many significant figures and the value to match, e.g. ``1.2 ± 0.1 kΩ``.
+        many significant figures and the value to match, e.g. ``(1.2 ± 0.1) kΩ``.
         """
         if format not in ("auto", "raw", "scientific"):
             raise ValueError("format must be 'auto', 'raw', or 'scientific'")
@@ -514,13 +476,13 @@ class Measurement:
                     uncertainty = uncertainty * physical_scale
                 label_unit = base_unit
         if display_prefix is not None:
-            if not _valid_prefix(display_prefix):
+            if not valid_prefix(display_prefix):
                 raise ValueError(f"unsupported SI prefix: {display_prefix}")
             if display_prefix == "auto":
-                prefix_symbol, scale = _auto_prefix(value)
+                largest = float(np.max(np.abs(value))) if value.size else 0.0
+                prefix_symbol, scale = auto_prefix(largest)
             else:
-                prefix_symbol, exponent = _SI_PREFIXES[display_prefix]
-                scale = 10.0**exponent
+                _, prefix_symbol, scale = prefix_info(display_prefix)
 
         value = value / scale
         uncertainty = None if uncertainty is None else uncertainty / scale
@@ -544,7 +506,7 @@ class Measurement:
             superscript_exponent = str(int(exponent)).translate(
                 str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
             )
-            return f"{mantissa} x 10{superscript_exponent}"
+            return f"{mantissa} × 10{superscript_exponent}"
 
         def format_values(values: np.ndarray) -> str:
             if values.ndim == 0:
@@ -564,8 +526,16 @@ class Measurement:
             and label_unit.is_dimensionless
             and label_unit.symbol == "1"
         ):
-            label = label_unit.symbol if isinstance(label_unit, Unit) else label_unit
-            result += f" {prefix_symbol}{label}"
+            if uncertainty is not None and not (
+                uncertainty_digits is not None and result.startswith("(") and " × 10" in result
+            ):
+                result = f"({result})"
+            label_prefix = (
+                prefix_symbol if display_prefix == "auto" else display_prefix
+            )
+            result += format_unit(
+                label_unit, label_prefix or None, include_separator=True
+            )
         return result
 
     def set_unit(
@@ -576,7 +546,7 @@ class Measurement:
         if prefix is not None:
             if unit is None:
                 raise ValueError("prefix requires a unit")
-            if not _valid_prefix(prefix):
+            if not valid_prefix(prefix):
                 raise ValueError(f"unsupported SI prefix: {prefix}")
         object.__setattr__(self, "unit", unit)
         object.__setattr__(self, "prefix", prefix)

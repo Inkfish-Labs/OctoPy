@@ -8,12 +8,56 @@ import numpy as np
 from scipy.optimize import curve_fit
 from scipy.stats import chi2
 
+from .dimensions import Unit
 from .measurement import Measurement, unpack_measurements
 
 Model = Callable[..., Any]
 ModelSpec = Optional[Union[str, Model]]
 Errors = Union[float, Sequence[float]]
 PlotErrors = Union[float, Sequence[float], Sequence[Sequence[float]]]
+FitUnit = Optional[Union[str, Unit]]
+
+
+def _data_unit(data: Any) -> FitUnit:
+    """Return a common unit without treating differently scaled values as equivalent."""
+    if isinstance(data, Measurement):
+        return data.unit
+    if not hasattr(data, "__iter__") or isinstance(data, (str, bytes)):
+        return None
+    items = list(data)
+    if not items or not all(isinstance(item, Measurement) for item in items):
+        return None
+    unit = items[0].unit
+    for item in items[1:]:
+        other = item.unit
+        if isinstance(unit, Unit) and isinstance(other, Unit):
+            matches = unit.is_compatible(other) and unit.scale == other.scale
+        else:
+            matches = unit is None and other is None or (
+                isinstance(unit, str) and isinstance(other, str) and unit == other
+            )
+        if not matches:
+            raise ValueError("measurement column must use the same units and scale")
+    return unit
+
+
+def _coefficient_units(x_unit: FitUnit, y_unit: FitUnit, degree: int) -> Tuple[FitUnit, ...]:
+    """Derive units for coefficients of descending powers without rescaling values."""
+    result: list = []
+    for power in range(degree, -1, -1):
+        if power == 0:
+            result.append(y_unit)
+        elif not isinstance(x_unit, Unit) or not isinstance(y_unit, Unit):
+            result.append(None)
+        else:
+            result.append(y_unit / x_unit**power)
+    return tuple(result)
+
+
+def _format_parameter(name: str, parameter: Measurement) -> str:
+    if parameter.uncertainty is None:
+        return f"{name} = {parameter.to_string(decimals=6)}"
+    return f"{name} = {parameter.to_string(uncertainty_digits=2)}"
 
 
 def _data(x: Sequence[float], y: Sequence[float]) -> Tuple[np.ndarray, np.ndarray]:
@@ -167,6 +211,49 @@ class PolynomialFit:
     reduced_chi_squared: Optional[float]
     p_value: Optional[float] = None
     dof: Optional[int] = None
+    covariance: Optional[np.ndarray] = None
+    coefficient_units: Optional[Tuple[FitUnit, ...]] = None
+
+    @property
+    def uncertainties(self) -> Optional[np.ndarray]:
+        """Standard uncertainties for the coefficients."""
+        if self.covariance is None:
+            return None
+        return np.sqrt(np.diag(self.covariance))
+
+    @property
+    def parameters(self) -> Dict[str, Measurement]:
+        """Fitted coefficients as Measurements.
+
+        Linear fits use ``m`` and ``c`` for the slope and intercept. Higher-degree
+        fits retain the existing ``c0``, ``c1``, ... coefficient order.
+        """
+        names = ("m", "c") if len(self.coefficients) == 2 else tuple(
+            f"c{index}" for index in range(len(self.coefficients))
+        )
+        uncertainties = self.uncertainties
+        return {
+            name: Measurement(
+                coefficient,
+                None if uncertainties is None else uncertainties[index],
+                unit=None if self.coefficient_units is None else self.coefficient_units[index],
+            )
+            for index, (name, coefficient) in enumerate(zip(names, self.coefficients))
+        }
+
+    @property
+    def slope(self) -> Measurement:
+        """Slope of a linear fit as a Measurement."""
+        if len(self.coefficients) != 2:
+            raise ValueError("slope is only available for a linear fit")
+        return self.parameters["m"]
+
+    @property
+    def intercept(self) -> Measurement:
+        """Intercept of a linear fit as a Measurement."""
+        if len(self.coefficients) != 2:
+            raise ValueError("intercept is only available for a linear fit")
+        return self.parameters["c"]
 
     def predict(self, x: Any) -> np.ndarray:
         """Evaluate the fitted polynomial at x."""
@@ -174,10 +261,7 @@ class PolynomialFit:
 
     def summary(self) -> str:
         """Return a concise multi-line summary of the polynomial fit."""
-        lines = [
-            f"c{index} = {coefficient:.6g}"
-            for index, coefficient in enumerate(self.coefficients)
-        ]
+        lines = [_format_parameter(name, parameter) for name, parameter in self.parameters.items()]
         return "\n".join(lines + fit_statistics(self))
 
     def print_summary(self) -> None:
@@ -227,7 +311,7 @@ class ModelFit:
 
     def summary(self) -> str:
         """Multi-line text of the parameters and fit statistics."""
-        lines = [f"{name} = {parameter.to_string(uncertainty_digits=2)}"
+        lines = [_format_parameter(name, parameter)
                  for name, parameter in self.parameters.items()]
         return "\n".join(lines + fit_statistics(self))
 
@@ -326,6 +410,7 @@ def polynomial_fit(
     _, inferred_yerr = unpack_measurements(y)
     if yerr is None:
         yerr = inferred_yerr
+    x_unit, y_unit = _data_unit(x), _data_unit(y)
     x_values, y_values = _data(x, y)
     if isinstance(degree, bool) or not isinstance(degree, (int, np.integer)) or degree < 1:
         raise ValueError("degree must be a positive integer")
@@ -333,10 +418,18 @@ def polynomial_fit(
         raise ValueError("a fit needs at least degree + 1 points with distinct x values")
     uncertainties = None if yerr is None else _errors(yerr, x_values.size, "yerr", True)
     weights = None if uncertainties is None else 1.0 / uncertainties
-    coefficients = np.polyfit(x_values, y_values, degree, w=weights)
+    dof = x_values.size - degree - 1
+    covariance = None
+    if uncertainties is not None:
+        coefficients, covariance = np.polyfit(
+            x_values, y_values, degree, w=weights, cov="unscaled"
+        )
+    elif dof > 0:
+        coefficients, covariance = np.polyfit(x_values, y_values, degree, cov=True)
+    else:
+        coefficients = np.polyfit(x_values, y_values, degree)
     residuals = y_values - np.polyval(coefficients, x_values)
     total = float(np.sum((y_values - np.mean(y_values)) ** 2))
-    dof = x_values.size - degree - 1
     chi_squared = reduced = p_value = None
     if uncertainties is not None:
         chi_squared = float(np.sum((residuals / uncertainties) ** 2))
@@ -351,6 +444,8 @@ def polynomial_fit(
         reduced_chi_squared=reduced,
         p_value=p_value,
         dof=dof,
+        covariance=covariance,
+        coefficient_units=_coefficient_units(x_unit, y_unit, degree),
     )
     if print_summary:
         result.print_summary()

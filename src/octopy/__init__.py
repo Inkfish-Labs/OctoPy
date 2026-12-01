@@ -16,16 +16,19 @@ from .electronics import (
 )
 from .fitting import (
     ModelFit,
+    PolynomialFit,
     diode,
     exponential_decay,
     exponential_rise,
+    fit_data,
     fit_model,
     gaussian,
+    linear_fit,
     lorentzian,
+    polynomial_fit,
     power_law,
 )
-from .measurement import Measurement
-from .methods import PolynomialFit, polynomial_fit
+from .measurement import Measurement, arccos, arcsin, arctan, cos, sin, tan, cosh, sinh, tanh
 from .plotting import (
     annotate_fit,
     bode_plot,
@@ -51,20 +54,28 @@ from .styling import (
 )
 from .symbols import print_symbols, search, symbols
 
-__version__ = "0.17.0"
+apply_theme()
+
+__version__ = "0.18.0"
 
 __all__ = [
     "add_colorbar",
     "annotate_fit",
     "apply_theme",
+    "arccos",
+    "arcsin",
+    "arctan",
     "bode_plot",
     "contour_plot",
+    "cos",
+    "cosh",
     "consts",
     "cutoff_frequencies",
     "cutoff_frequency",
     "diode",
     "exponential_decay",
     "exponential_rise",
+    "fit_data",
     "fit_model",
     "gain_to_db",
     "gaussian",
@@ -89,7 +100,7 @@ __all__ = [
     "heatmap_plot",
     "histogram_plot",
     "line_plot",
-    "bode_plot",
+    "linear_fit",
     "polar_plot",
     "print_symbols",
     "quick_style",
@@ -100,6 +111,10 @@ __all__ = [
     "scatter_with_residuals",
     "search",
     "show_plot",
+    "sin",
+    "sinh",
     "style_axis",
     "symbols",
+    "tan",
+    "tanh",
 ]

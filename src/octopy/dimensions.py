@@ -298,6 +298,7 @@ lumen = Unit("lumen", "lm", (0, 0, 0, 0, 0, 0, 1))
 lux = Unit("lux", "lx", (0, 0, 0, 0, 0, 0, 1))
 becquerel = Unit("becquerel", "Bq", (0, -1, 0, 0, 0, 0, 0))
 radian = Unit("radian", "rad", (0, 0, 0, 0, 0, 0, 0))
+degree = Unit("degree", "°", (0, 0, 0, 0, 0, 0, 0), math.pi / 180)
 gray = Unit("gray", "Gy", (2, 0, -2, 0, 0, 0, 0))
 sievert = Unit("sievert", "Sv", (2, 0, -2, 0, 0, 0, 0))
 katal = Unit("katal", "kat", (0, 0, -1, 0, 0, 1, 0))
@@ -400,6 +401,7 @@ for _unit, _aliases in (
     (lux, ()),
     (becquerel, ()),
     (radian, ("radians",)),
+    (degree, ("degrees", "deg")),
     (gray, ()),
     (sievert, ()),
     (katal, ()),

@@ -1,12 +1,48 @@
 # Changelog
 
-## Unreleased
+## 0.18.0
+
+### Added
+- Added degree and radian angle units, including recognised aliases and
+  conversion between the two.
+- Added `Measurement.to(...)` for converting recognised compatible units while
+  propagating uncertainty.
+- Exported `sin`, `cos`, `tan`, `arcsin`, `arccos`, `arctan`, `sinh`, `cosh`,
+  and `tanh` from the package's top-level API.
+- Added `cmap`, `palette`, and `rc` options to `apply_theme()` and `quick_style()`
+  for configuring global Matplotlib colours and settings.
+- Added a shared fitting mechanism for linear, polynomial, built-in named, and
+  custom callable models, used by the scatter plotting helpers.
+
+### Changed
+- Trigonometric and hyperbolic functions now understand recognised angle
+  units, retain their default radian behaviour for plain values, and accept
+  `degrees=True` where appropriate. Inverse trigonometric functions can return
+  degrees, and their results now carry radian or degree units.
+- Importing `octopy` now applies the global notebook theme automatically.
+- `get_cmap()` now follows Matplotlib's current global image colormap when no
+  explicit colormap is supplied.
+
+### Fixed
+- Dimensionless angle units are now displayed with their actual symbols rather
+  than being omitted from formatted measurements.
+
+## 0.17.0
 
 ### Added
 - Added `Measurement.from_estimate()` for values with known uncertainty
   components and `Measurement.from_samples()` for summarizing repeated readings.
-  The new sample API uses an explicit `standard_error` or `standard_deviation`
+- The new sample API uses an explicit `standard_error` or `standard_deviation`
   uncertainty mode.
+- Added predict and summary methods to PolynomialFit class for better usability.
+- Implemented `print_summary` method to output polynomial fit summaries directly.
+- Updated `polynomial_fit` function to optionally print summaries after fitting.
+- Introduced new plotting functions: `histogram_plot`, `heatmap_plot`, `contour_plot`, and `polar_plot` for enhanced visualisation capabilities.
+- Added validation and error handling in new plotting functions to ensure correct input formats.
+- Created a theme system in `styling.py` for consistent plot aesthetics, including presets for notebook, paper, and presentation styles.
+- Implemented `quick_style` function for streamlined axis styling and theme application.
+- Enhanced unit tests for Measurement and plotting functions to cover new features and ensure robustness.
+- Updated existing tests to reflect changes in the Measurement class and plotting functionalities.
 
 ## 0.16.0
 

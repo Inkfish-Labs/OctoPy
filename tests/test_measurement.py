@@ -4,7 +4,21 @@ from io import StringIO
 import numpy as np
 import pandas as pd
 
-from octopy import Measurement, errorbar_plot, polynomial_fit, scatter_with_residuals
+from octopy import (
+    Measurement,
+    arccos,
+    arcsin,
+    arctan,
+    cos,
+    cosh,
+    errorbar_plot,
+    polynomial_fit,
+    scatter_with_residuals,
+    sin,
+    sinh,
+    tan,
+    tanh,
+)
 from octopy.dimensions import metre
 
 
@@ -239,6 +253,60 @@ class MeasurementTests(unittest.TestCase):
     def test_partial_missing_column_errors_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "mixes"):
             errorbar_plot([1, 2], pd.Series([Measurement(1), Measurement(2, 0.1)]))
+
+    def test_trigonometry_accepts_radians_degrees_and_angle_units(self):
+        self.assertAlmostEqual(float(sin(np.pi / 6).value), 0.5)
+        self.assertAlmostEqual(float(cos(60, degrees=True).value), 0.5)
+        self.assertAlmostEqual(float(tan(45, degrees=True).value), 1.0)
+
+        angle = Measurement(30, 1, unit="degree")
+        result = sin(angle)
+        self.assertAlmostEqual(float(result.value), 0.5)
+        self.assertAlmostEqual(
+            float(result.uncertainty), np.cos(np.deg2rad(30)) * np.deg2rad(1)
+        )
+        self.assertIsNone(result.unit)
+        self.assertEqual(str(angle), "30.000 ± 1.000 °")
+
+    def test_hyperbolic_trigonometry_accepts_radians_degrees_and_angle_units(self):
+        self.assertAlmostEqual(float(sinh(1).value), np.sinh(1))
+        self.assertAlmostEqual(float(cosh(60, degrees=True).value), np.cosh(np.pi / 3))
+        self.assertAlmostEqual(float(tanh(np.pi / 4).value), np.tanh(np.pi / 4))
+
+        angle = Measurement(30, 1, unit="degree")
+        radians = np.deg2rad(30)
+        uncertainty = np.deg2rad(1)
+        for function, expected, derivative in (
+            (sinh, np.sinh(radians), np.cosh(radians)),
+            (cosh, np.cosh(radians), np.sinh(radians)),
+            (tanh, np.tanh(radians), 1 / np.cosh(radians) ** 2),
+        ):
+            with self.subTest(function=function.__name__):
+                result = function(angle)
+                self.assertAlmostEqual(float(result.value), expected)
+                self.assertAlmostEqual(
+                    float(result.uncertainty), derivative * uncertainty
+                )
+                self.assertIsNone(result.unit)
+
+    def test_inverse_trigonometry_can_return_degrees(self):
+        angle = arctan(1, degrees=True)
+        self.assertAlmostEqual(float(angle.value), 45)
+        self.assertEqual(angle.unit.symbol, "°")
+        self.assertAlmostEqual(float(arcsin(0.5).value), np.pi / 6)
+        self.assertAlmostEqual(float(arccos(0.5, degrees=True).value), 60)
+        self.assertAlmostEqual(float(arctan(Measurement(1, 0.01), degrees=True).uncertainty),
+                               np.rad2deg(0.01 / 2))
+
+    def test_trigonometry_rejects_non_angle_units(self):
+        with self.assertRaisesRegex(ValueError, "angle or dimensionless"):
+            sin(Measurement(1, unit="m"))
+        with self.assertRaisesRegex(ValueError, "dimensionless"):
+            arcsin(Measurement(0.5, unit="m"))
+        with self.assertRaisesRegex(TypeError, "degrees"):
+            sin(1, degrees=1)
+        with self.assertRaises(ValueError):
+            arcsin(Measurement(1, 0.1))
 
 
 if __name__ == "__main__":

@@ -87,6 +87,19 @@ class UnitTests(unittest.TestCase):
         self.assertAlmostEqual(float(area.value * area.unit.scale), 1)
         self.assertEqual(str(distance_cm), "100.000 ± 1.000 cm")
 
+    def test_degrees_are_a_scaled_dimensionless_angle_unit(self):
+        degree = Unit.parse("degrees")
+
+        self.assertTrue(degree.is_dimensionless)
+        self.assertEqual(degree.symbol, "°")
+        self.assertAlmostEqual(degree.convert(180, "radian"), np.pi)
+        self.assertAlmostEqual(Unit.parse("radian").convert(np.pi, degree), 180)
+        self.assertAlmostEqual(Measurement(180, 2, unit="deg").to("rad").value, np.pi)
+        self.assertAlmostEqual(
+            float(Measurement(180, 2, unit="deg").to("rad").uncertainty),
+            2 * np.pi / 180,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

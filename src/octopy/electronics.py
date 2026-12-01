@@ -6,9 +6,8 @@ from typing import Any, Literal, Optional, Sequence
 import numpy as np
 from scipy.signal import fftconvolve
 
-from .fitting import ModelFit, exponential_decay, exponential_rise, fit_model
+from .fitting import Errors, ModelFit, _data, exponential_decay, exponential_rise, fit_model
 from .measurement import Measurement, log10, unpack_measurements
-from .methods import Errors, _data
 
 HALF_POWER_DB = 10 * np.log10(2)
 

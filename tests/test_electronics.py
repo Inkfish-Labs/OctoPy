@@ -13,8 +13,10 @@ from octopy import (  # noqa: E402
     diode,
     exponential_decay,
     exponential_rise,
+    fit_data,
     fit_model,
     gain_to_db,
+    linear_fit,
     lorentzian,
     phase_difference,
     phase_from_delay,
@@ -69,6 +71,24 @@ class FitModelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             fit_model(exponential_decay, t, y.value).parameter("missing")
 
+    def test_fit_data_dispatches_linear_polynomial_and_named_models(self):
+        x = np.linspace(0, 4, 20)
+        linear = fit_data(x, 2 * x + 1, model="linear")
+        np.testing.assert_allclose(linear.coefficients, [2, 1], atol=1e-12)
+        np.testing.assert_allclose(linear_fit(x, 2 * x + 1).coefficients, [2, 1], atol=1e-12)
+
+        quadratic = fit_data(x, x**2 + 2 * x + 3, degree=2)
+        np.testing.assert_allclose(quadratic.coefficients, [1, 2, 3], atol=1e-12)
+
+        decay = fit_data(x, exponential_decay(x, 3, 1.5, 0.2),
+                          model="exponential_decay")
+        self.assertAlmostEqual(decay.parameter("tau").value, 1.5, places=6)
+
+        with self.assertRaisesRegex(ValueError, "unknown model"):
+            fit_data(x, x, model="not-a-fit")
+        with self.assertRaisesRegex(ValueError, "degree=1"):
+            fit_data(x, x, model="linear", degree=2)
+
 
 class ElectronicsTests(unittest.TestCase):
     def test_cutoff_and_rolloff_of_first_order_low_pass(self):
@@ -112,7 +132,7 @@ class ElectronicsTests(unittest.TestCase):
         self.assertAlmostEqual(phase_from_lissajous(a, b), 40, delta=0.2)
         measured = phase_from_delay(Measurement(1e-4, 1e-6), f)
         self.assertAlmostEqual(measured.uncertainty, 0.36, places=6)
-        self.assertEqual(measured.unit, "°")
+        self.assertEqual(measured.unit.symbol, "°")
 
     def test_gain_to_db_propagates_uncertainty(self):
         db = gain_to_db(Measurement([1.0, 0.1], [0.01, 0.001]))
@@ -165,6 +185,9 @@ class BodeAndPlotTests(unittest.TestCase):
         log_fig = scatter_with_fit(np.logspace(0, 3, 10), np.logspace(0, 3, 10) * 2, xscale="log")
         xs = log_fig.axes[0].lines[0].get_xdata()
         self.assertAlmostEqual(xs[1] / xs[0], xs[2] / xs[1])
+
+        named_fig = scatter_with_fit(t, y, model="exponential_decay")
+        self.assertEqual(named_fig.axes[0].lines[0].get_label(), "fit (exponential_decay)")
 
 
 class MeasurementFunctionTests(unittest.TestCase):

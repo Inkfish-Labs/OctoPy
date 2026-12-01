@@ -2,16 +2,43 @@
 
 import inspect
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Optional, Sequence, Tuple, Union
 
 import numpy as np
 from scipy.optimize import curve_fit
 from scipy.stats import chi2
 
 from .measurement import Measurement, unpack_measurements
-from .methods import Errors, _data, _errors
 
 Model = Callable[..., Any]
+ModelSpec = Optional[Union[str, Model]]
+Errors = Union[float, Sequence[float]]
+PlotErrors = Union[float, Sequence[float], Sequence[Sequence[float]]]
+
+
+def _data(x: Sequence[float], y: Sequence[float]) -> Tuple[np.ndarray, np.ndarray]:
+    x_values = np.asarray(unpack_measurements(x)[0], dtype=float)
+    y_values = np.asarray(unpack_measurements(y)[0], dtype=float)
+    if x_values.ndim != 1 or y_values.ndim != 1 or x_values.size == 0:
+        raise ValueError("x and y must be non-empty one-dimensional sequences")
+    if x_values.shape != y_values.shape:
+        raise ValueError("x and y must have the same length")
+    if not np.all(np.isfinite(x_values)) or not np.all(np.isfinite(y_values)):
+        raise ValueError("x and y must contain only finite values")
+    return x_values, y_values
+
+
+def _errors(errors: Errors, size: int, name: str, positive: bool = False) -> np.ndarray:
+    values = np.asarray(errors, dtype=float)
+    if values.ndim == 0:
+        values = np.full(size, values.item())
+    if values.ndim != 1 or values.size != size or not np.all(np.isfinite(values)):
+        raise ValueError(f"{name} must be a finite scalar or a sequence matching the data")
+    invalid = np.any(values <= 0) if positive else np.any(values < 0)
+    if invalid:
+        requirement = "positive" if positive else "non-negative"
+        raise ValueError(f"{name} must be {requirement}")
+    return values
 
 
 def exponential_decay(t, amplitude, tau, offset):
@@ -118,6 +145,44 @@ _GUESSES: Dict[Model, Callable[[np.ndarray, np.ndarray], Sequence[float]]] = {
     power_law: _guess_power_law,
     diode: _guess_diode,
 }
+
+_NAMED_MODELS: Dict[str, Model] = {
+    "exponential_decay": exponential_decay,
+    "exponential_rise": exponential_rise,
+    "lorentzian": lorentzian,
+    "gaussian": gaussian,
+    "power_law": power_law,
+    "diode": diode,
+}
+
+
+@dataclass(frozen=True)
+class PolynomialFit:
+    """Fit results; coefficients are ordered from highest power to constant."""
+
+    coefficients: np.ndarray
+    residuals: np.ndarray
+    r_squared: Optional[float]
+    chi_squared: Optional[float]
+    reduced_chi_squared: Optional[float]
+    p_value: Optional[float] = None
+    dof: Optional[int] = None
+
+    def predict(self, x: Any) -> np.ndarray:
+        """Evaluate the fitted polynomial at x."""
+        return np.polyval(self.coefficients, np.asarray(x, dtype=float))
+
+    def summary(self) -> str:
+        """Return a concise multi-line summary of the polynomial fit."""
+        lines = [
+            f"c{index} = {coefficient:.6g}"
+            for index, coefficient in enumerate(self.coefficients)
+        ]
+        return "\n".join(lines + fit_statistics(self))
+
+    def print_summary(self) -> None:
+        """Print the polynomial fit summary."""
+        print(self.summary())
 
 
 @dataclass(frozen=True)
@@ -247,3 +312,116 @@ def fit_model(
     if print_summary:
         result.print_summary()
     return result
+
+
+def polynomial_fit(
+    x: Sequence[float],
+    y: Sequence[float],
+    degree: int = 1,
+    yerr: Optional[Errors] = None,
+    *,
+    print_summary: bool = False,
+) -> PolynomialFit:
+    """Fit a polynomial, optionally weighting by independent y uncertainties."""
+    _, inferred_yerr = unpack_measurements(y)
+    if yerr is None:
+        yerr = inferred_yerr
+    x_values, y_values = _data(x, y)
+    if isinstance(degree, bool) or not isinstance(degree, (int, np.integer)) or degree < 1:
+        raise ValueError("degree must be a positive integer")
+    if x_values.size <= degree or np.unique(x_values).size <= degree:
+        raise ValueError("a fit needs at least degree + 1 points with distinct x values")
+    uncertainties = None if yerr is None else _errors(yerr, x_values.size, "yerr", True)
+    weights = None if uncertainties is None else 1.0 / uncertainties
+    coefficients = np.polyfit(x_values, y_values, degree, w=weights)
+    residuals = y_values - np.polyval(coefficients, x_values)
+    total = float(np.sum((y_values - np.mean(y_values)) ** 2))
+    dof = x_values.size - degree - 1
+    chi_squared = reduced = p_value = None
+    if uncertainties is not None:
+        chi_squared = float(np.sum((residuals / uncertainties) ** 2))
+        if dof > 0:
+            reduced = chi_squared / dof
+            p_value = float(chi2.sf(chi_squared, dof))
+    result = PolynomialFit(
+        coefficients=coefficients,
+        residuals=residuals,
+        r_squared=None if total == 0 else float(1 - np.sum(residuals**2) / total),
+        chi_squared=chi_squared,
+        reduced_chi_squared=reduced,
+        p_value=p_value,
+        dof=dof,
+    )
+    if print_summary:
+        result.print_summary()
+    return result
+
+
+def linear_fit(
+    x: Sequence[float],
+    y: Sequence[float],
+    yerr: Optional[Errors] = None,
+    *,
+    print_summary: bool = False,
+) -> PolynomialFit:
+    """Fit ``y = gradient * x + intercept``."""
+    return polynomial_fit(x, y, 1, yerr, print_summary=print_summary)
+
+
+def fit_data(
+    x: Sequence[float],
+    y: Sequence[float],
+    model: ModelSpec = None,
+    degree: int = 1,
+    yerr: Optional[Errors] = None,
+    p0: Optional[Sequence[float]] = None,
+    *,
+    bounds: Tuple[Any, Any] = (-np.inf, np.inf),
+    maxfev: int = 20000,
+    print_summary: bool = False,
+) -> Union[PolynomialFit, ModelFit]:
+    """Fit data with a polynomial or a callable/built-in named model.
+
+    ``None``, ``"linear"``, and ``"polynomial"`` select polynomial fitting;
+    ``"linear"`` fixes the degree at one. Other accepted names are
+    ``exponential_decay``, ``exponential_rise``, ``lorentzian``, ``gaussian``,
+    ``power_law``, and ``diode``. A callable is passed to :func:`fit_model`.
+    """
+    if isinstance(model, str):
+        if model == "polynomial":
+            if p0 is not None:
+                raise ValueError("p0 is only supported for named or callable models")
+            return polynomial_fit(x, y, degree, yerr, print_summary=print_summary)
+        if model == "linear":
+            if degree != 1:
+                raise ValueError("linear fits require degree=1")
+            if p0 is not None:
+                raise ValueError("p0 is not supported for linear fits")
+            return linear_fit(x, y, yerr, print_summary=print_summary)
+        if degree != 1:
+            raise ValueError("degree only applies to linear and polynomial fits")
+        try:
+            selected_model = _NAMED_MODELS[model]
+        except KeyError as exc:
+            names = ", ".join(("linear", "polynomial", *_NAMED_MODELS))
+            raise ValueError(f"unknown model {model!r}; choose from {names}") from exc
+    elif model is None:
+        if p0 is not None:
+            raise ValueError("p0 is only supported for named or callable models")
+        return polynomial_fit(x, y, degree, yerr, print_summary=print_summary)
+    elif callable(model):
+        if degree != 1:
+            raise ValueError("degree only applies to linear and polynomial fits")
+        selected_model = model
+    else:
+        raise TypeError("model must be a callable or the name of a supported fit")
+    return fit_model(
+        selected_model,
+        x,
+        y,
+        yerr,
+        p0,
+        bounds=bounds,
+        maxfev=maxfev,
+        print_summary=print_summary,
+    )

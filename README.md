@@ -61,10 +61,14 @@ ready to arrange, save, and optionally show the entire figure. No figure is
 shown by default. The older `filename`, `save_directory`, and `show` arguments
 on the plotting functions still work for one-step use.
 
-Plotting does not change global Matplotlib settings. Call `apply_theme()`
-explicitly *before* creating figures if you want the library's global Seaborn
-theme. Use Matplotlib axes methods for scales, limits, and other customization.
-Add units to axis labels as shown above.
+Importing `octopy` applies the global `"notebook"` Seaborn theme through
+`apply_theme()`. This changes global Matplotlib settings, including the font,
+axes colour cycle, and the default image colormap. Call
+`apply_theme(preset="paper")` or `apply_theme(preset="presentation")` after
+importing if you prefer another preset. You can also supply `cmap`, `palette`,
+and a mapping of Matplotlib `rc` overrides. Use Matplotlib axes methods for
+scales, limits, and other customization. Add units to axis labels as shown
+above.
 
 ### Plot types and styling
 
@@ -91,9 +95,8 @@ For example, overlay two data series and adjust the axes before finishing:
 
 ```python
 import matplotlib.pyplot as plt
-from octopy import apply_theme, errorbar_plot, finish_plot, line_plot, style_axis
+from octopy import errorbar_plot, finish_plot, line_plot, style_axis
 
-apply_theme()  # Optional: changes global Matplotlib settings.
 fig, ax = plt.subplots(figsize=(8, 5))
 line_plot([1, 2, 3], [2, 4, 6], ax=ax, label="model", linestyle="--")
 errorbar_plot([1, 2, 3], [2.1, 3.9, 6.2], yerr=0.2, ax=ax,
@@ -111,6 +114,13 @@ show it and `plt.close(fig)` when you are finished with it.
 
 ### Fit results
 
+`fit_data` is the common fitting entry point. It selects a polynomial fit when
+no model is given, `linear_fit` semantics with `model="linear"`, or one of the
+built-in named models: `exponential_decay`, `exponential_rise`, `lorentzian`,
+`gaussian`, `power_law`, and `diode`. A custom callable can be supplied instead.
+The plotting helpers use this same mechanism, so `model` and `degree` have the
+same meaning in `fit_data`, `scatter_with_fit`, and `scatter_with_residuals`.
+
 `polynomial_fit` returns coefficients in descending power order, residuals
 (`observed - predicted`), unweighted R², and, when `yerr` is supplied,
 chi-squared and reduced chi-squared. Fits minimize squared residuals divided
@@ -122,7 +132,7 @@ bars display the supplied measurement uncertainties, not fitted-residual
 uncertainties. A good R² alone does not establish that a model is appropriate.
 
 ```python
-from octopy import polynomial_fit
+from octopy import fit_data, polynomial_fit
 
 result = polynomial_fit([0, 1, 2, 3], [0.1, 2.0, 4.2, 5.9],
                         degree=1, yerr=[0.2, 0.2, 0.3, 0.2])
@@ -132,6 +142,9 @@ print("Residuals:", result.residuals)
 print("R²:", result.r_squared)
 print("Chi-squared:", result.chi_squared)
 print("Reduced chi-squared:", result.reduced_chi_squared)
+
+decay = fit_data([0, 1, 2, 3], [5.0, 3.0, 2.0, 1.5],
+                 model="exponential_decay")
 ```
 
 For degree `d`, the fit needs at least `d + 1` distinct x values. The default
@@ -170,6 +183,27 @@ time = Measurement.from_samples(
 speed = length / time
 print(speed.value, speed.uncertainty, speed.relative_uncertainty())
 ```
+
+Angles can be recorded in the unit used in the lab. Trigonometric functions
+convert recognised angle units to radians internally and propagate uncertainty
+in that unit:
+
+```python
+from octopy import Measurement, arcsin, sin
+
+angle = Measurement(30, uncertainty=0.5, unit="degree")
+ratio = sin(angle)
+print(ratio.value, ratio.uncertainty)  # dimensionless
+
+recovered = arcsin(ratio, degrees=True)
+print(recovered)  # 30 degrees, with propagated uncertainty
+```
+
+Plain numeric inputs remain compatible with Python and NumPy and are treated
+as radians. Pass `degrees=True` to direct trigonometric functions such as
+`sin(30, degrees=True)`. Inverse functions return radians by default; use
+`degrees=True` for degrees. Recognised `Measurement` units can also be
+converted explicitly, for example `angle.to("radian")`.
 
 The difference in plain language:
 
@@ -324,8 +358,24 @@ The CSV helpers use pandas, which is included with OctoPy.
 
 ## Styling and fit output
 
-Use `apply_theme()` for a global preset (`"notebook"`, `"paper"`, or
-`"presentation"`), or style one axes in a single call:
+Importing `octopy` applies the global `"notebook"` preset. Use
+`apply_theme(preset=...)` to select `"paper"` or `"presentation"` instead, or
+configure the colours and any Matplotlib setting in one call:
+
+```python
+from octopy import apply_theme
+
+apply_theme(
+    preset="paper",
+    cmap="viridis",
+    palette="crest",
+    rc={"figure.dpi": 150, "axes.linewidth": 1.2},
+)
+```
+
+`get_cmap()` follows Matplotlib's current global colormap, so changes made with
+`apply_theme()` or `matplotlib.pyplot.set_cmap()` are respected. To style one
+axes in a single call:
 
 ```python
 from octopy import quick_style, show_plot

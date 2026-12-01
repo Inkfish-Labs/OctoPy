@@ -16,6 +16,7 @@ from octopy import (  # noqa: E402
     contour_plot,
     errorbar_plot,
     finish_plot,
+    get_cmap,
     heatmap_plot,
     histogram_plot,
     line_plot,
@@ -193,6 +194,8 @@ class PlotTests(unittest.TestCase):
         with plt.rc_context():
             apply_theme()
             self.assertEqual(plt.rcParams["font.family"], ["Noto Sans"])
+            self.assertEqual(plt.rcParams["image.cmap"], "crest")
+            self.assertEqual(get_cmap().name, "crest")
 
             apply_theme(font_family="DejaVu Sans")
             self.assertEqual(plt.rcParams["font.family"], ["DejaVu Sans"])
@@ -201,6 +204,22 @@ class PlotTests(unittest.TestCase):
             self.assertEqual(plt.rcParams["axes.facecolor"], "white")
             with self.assertRaisesRegex(ValueError, "preset"):
                 apply_theme(preset="unknown")
+
+    def test_apply_theme_configures_global_colours_and_rc_overrides(self):
+        with plt.rc_context():
+            apply_theme(
+                cmap="Spectral",
+                palette=["#ff0000", "#00ff00"],
+                rc={"figure.dpi": 144},
+            )
+
+            self.assertEqual(plt.rcParams["image.cmap"], "Spectral")
+            self.assertEqual(get_cmap().name, "Spectral")
+            self.assertEqual(plt.rcParams["figure.dpi"], 144)
+            fig, ax = plt.subplots()
+            np.testing.assert_allclose(ax._get_lines.get_next_color(), (1, 0, 0))
+            np.testing.assert_allclose(ax._get_lines.get_next_color(), (0, 1, 0))
+            plt.close(fig)
 
     def test_line_plot_returns_titled_figure(self):
         fig = line_plot([1, 2, 3], [1, 4, 9], title="T", xlabel="x", ylabel="y", show=False)
@@ -320,13 +339,15 @@ class PlotTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             errorbar_plot([1, 2], [2, 3], yerr=[0.1, -0.2])
 
-    def test_import_does_not_change_theme(self):
+    def test_import_applies_global_theme(self):
         import subprocess
         import sys
 
         code = (
             "import matplotlib as m; before = dict(m.rcParams); import octopy; "
-            "assert dict(m.rcParams) == before"
+            "assert dict(m.rcParams) != before; "
+            "assert m.rcParams['image.cmap'] == 'crest'; "
+            "assert m.rcParams['font.family'] == ['Noto Sans']"
         )
         subprocess.run([sys.executable, "-c", code], check=True)
 

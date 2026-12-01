@@ -6,7 +6,7 @@ from typing import Any, Literal, Optional, Union
 
 import numpy as np
 
-from .dimensions import Unit, dimensionless
+from .dimensions import Unit, degree, dimensionless, radian
 
 Numeric = Union[float, np.ndarray]
 Column = Union[str, int]
@@ -335,6 +335,17 @@ class Measurement:
             uncertainty = np.hypot(uncertainty, propagated)
         return Measurement(result.value, uncertainty, unit=self.unit, prefix=self.prefix)
 
+    def to(self, unit: Union[str, Unit]) -> "Measurement":
+        """Convert this measurement to a compatible physical unit."""
+        target = Unit.parse(unit)
+        if not isinstance(self.unit, Unit):
+            raise ValueError("to() requires a recognised source Unit")
+        value = self.unit.convert(self.value, target)
+        uncertainty = None
+        if self.uncertainty is not None:
+            uncertainty = self.unit.convert(self.uncertainty, target)
+        return Measurement(value, uncertainty, unit=target)
+
     def _binary(self, other: Any, operation: str) -> "Measurement":
         if not isinstance(other, Measurement):
             other_unit = getattr(other, "unit", None)
@@ -549,7 +560,9 @@ class Measurement:
             if uncertainty is not None:
                 result += f" ± {format_values(uncertainty)}"
         if label_unit is not None and not (
-            isinstance(label_unit, Unit) and label_unit.is_dimensionless
+            isinstance(label_unit, Unit)
+            and label_unit.is_dimensionless
+            and label_unit.symbol == "1"
         ):
             label = label_unit.symbol if isinstance(label_unit, Unit) else label_unit
             result += f" {prefix_symbol}{label}"
@@ -588,29 +601,29 @@ def _lift(name: str, function: Any, derivative: Any, valid: Any, summary: str) -
     return wrapper
 
 
-sin = _lift("sin", np.sin, np.cos, lambda v, u: np.isfinite(v), "Sine of an angle in radians.")
-cos = _lift("cos", np.cos, lambda v: -np.sin(v), lambda v, u: np.isfinite(v),
-            "Cosine of an angle in radians.")
-tan = _lift("tan", np.tan, lambda v: 1 / np.cos(v) ** 2, lambda v, u: np.abs(np.cos(v)) > 1e-12,
-            "Tangent of an angle in radians.")
-arcsin = _lift("arcsin", np.arcsin, lambda v: 1 / np.sqrt(1 - v**2), lambda v, u: np.abs(v) < 1,
-               "Inverse sine, in radians; requires |value| < 1.")
-arccos = _lift("arccos", np.arccos, lambda v: -1 / np.sqrt(1 - v**2), lambda v, u: np.abs(v) < 1,
-               "Inverse cosine, in radians; requires |value| < 1.")
-arctan = _lift("arctan", np.arctan, lambda v: 1 / (1 + v**2), lambda v, u: np.isfinite(v),
-               "Inverse tangent, in radians.")
-exp = _lift("exp", np.exp, np.exp, lambda v, u: np.isfinite(v), "Exponential, e**value.")
-log = _lift("log", np.log, lambda v: 1 / v, lambda v, u: v > 0,
-            "Natural logarithm; requires a positive value.")
-log10 = _lift("log10", np.log10, lambda v: 1 / (v * np.log(10)), lambda v, u: v > 0,
-              "Base-10 logarithm; requires a positive value.")
-sqrt = _lift("sqrt", np.sqrt, lambda v: 0.5 / np.sqrt(v), lambda v, u: v > 0 if u else v >= 0,
-             "Square root; requires a positive value (zero is allowed without uncertainty).")
+def _angle_in_radians(x: Any, degrees: bool) -> Measurement:
+    if not isinstance(degrees, bool):
+        raise TypeError("degrees must be a boolean")
+    measurement = x if isinstance(x, Measurement) else Measurement(x)
+    if isinstance(measurement.unit, Unit):
+        if not measurement.unit.is_dimensionless:
+            raise ValueError("trigonometric functions require an angle or dimensionless value")
+        return measurement.to(radian)
+    if measurement.unit is not None:
+        raise ValueError("trigonometric functions require a recognised Unit")
+    if degrees:
+        scale = degree.convert(1.0, radian)
+        return Measurement(
+            measurement.value * scale,
+            None if measurement.uncertainty is None else measurement.uncertainty * scale,
+            unit=radian,
+        )
+    return Measurement(measurement.value, measurement.uncertainty, unit=radian)
 
 
-def _lift(name: str, function: Any, derivative: Any, valid: Any, summary: str) -> Any:
-    def wrapper(x: Any) -> Measurement:
-        measurement = x if isinstance(x, Measurement) else Measurement(x)
+def _lift_angle(name: str, function: Any, derivative: Any, valid: Any, summary: str) -> Any:
+    def wrapper(x: Any, *, degrees: bool = False) -> Measurement:
+        measurement = _angle_in_radians(x, degrees)
         if not np.all(valid(measurement.value, measurement.uncertainty is not None)):
             raise ValueError(f"{name} is undefined, or has no finite derivative, for these values")
         return measurement.apply(function, derivative)
@@ -619,26 +632,84 @@ def _lift(name: str, function: Any, derivative: Any, valid: Any, summary: str) -
     wrapper.__qualname__ = name
     wrapper.__doc__ = (
         f"{summary} Returns a Measurement with first-order propagated uncertainty; "
-        "units are not carried over."
+        "plain values are radians unless ``degrees=True``, and angle units are converted "
+        "automatically. The result is dimensionless."
     )
     return wrapper
 
 
-sin = _lift("sin", np.sin, np.cos, lambda v, u: np.isfinite(v), "Sine of an angle in radians.")
-cos = _lift("cos", np.cos, lambda v: -np.sin(v), lambda v, u: np.isfinite(v),
-            "Cosine of an angle in radians.")
-tan = _lift("tan", np.tan, lambda v: 1 / np.cos(v) ** 2, lambda v, u: np.abs(np.cos(v)) > 1e-12,
-            "Tangent of an angle in radians.")
-arcsin = _lift("arcsin", np.arcsin, lambda v: 1 / np.sqrt(1 - v**2), lambda v, u: np.abs(v) < 1,
-               "Inverse sine, in radians; requires |value| < 1.")
-arccos = _lift("arccos", np.arccos, lambda v: -1 / np.sqrt(1 - v**2), lambda v, u: np.abs(v) < 1,
-               "Inverse cosine, in radians; requires |value| < 1.")
-arctan = _lift("arctan", np.arctan, lambda v: 1 / (1 + v**2), lambda v, u: np.isfinite(v),
-               "Inverse tangent, in radians.")
-exp = _lift("exp", np.exp, np.exp, lambda v, u: np.isfinite(v), "Exponential, e**value.")
-log = _lift("log", np.log, lambda v: 1 / v, lambda v, u: v > 0,
+def _lift_inverse_angle(
+    name: str, function: Any, derivative: Any, valid: Any, summary: str
+) -> Any:
+    def wrapper(x: Any, *, degrees: bool = False) -> Measurement:
+        if not isinstance(degrees, bool):
+            raise TypeError("degrees must be a boolean")
+        measurement = x if isinstance(x, Measurement) else Measurement(x)
+        if isinstance(measurement.unit, Unit):
+            if not measurement.unit.is_dimensionless:
+                raise ValueError(f"{name} requires a dimensionless input")
+            measurement = measurement.to(dimensionless)
+        elif measurement.unit is not None:
+            raise ValueError(f"{name} requires a recognised dimensionless Unit")
+        if not np.all(valid(measurement.value, measurement.uncertainty is not None)):
+            raise ValueError(f"{name} is undefined, or has no finite derivative, for these values")
+        result = measurement.apply(function, derivative)
+        result.set_unit(radian)
+        return result.to(degree) if degrees else result
+
+    wrapper.__name__ = name
+    wrapper.__qualname__ = name
+    wrapper.__doc__ = (
+        f"{summary} Returns a Measurement in radians unless ``degrees=True``, with "
+        "first-order propagated uncertainty."
+    )
+    return wrapper
+
+
+sin = _lift_angle(
+    "sin", np.sin, np.cos, lambda v, _: np.isfinite(v), "Sine of an angle."
+)
+cos = _lift_angle(
+    "cos", np.cos, lambda v: -np.sin(v), lambda v, _: np.isfinite(v),
+    "Cosine of an angle.",
+)
+tan = _lift_angle(
+    "tan", np.tan, lambda v: 1 / np.cos(v) ** 2,
+    lambda v, _: np.abs(np.cos(v)) > 1e-12, "Tangent of an angle.",
+)
+arcsin = _lift_inverse_angle(
+    "arcsin", np.arcsin, lambda v: 1 / np.sqrt(1 - v**2),
+    lambda v, u: np.abs(v) <= 1 if not u else np.abs(v) < 1,
+    "Inverse sine; requires |value| <= 1.",
+)
+arccos = _lift_inverse_angle(
+    "arccos", np.arccos, lambda v: -1 / np.sqrt(1 - v**2),
+    lambda v, u: np.abs(v) <= 1 if not u else np.abs(v) < 1,
+    "Inverse cosine; requires |value| <= 1.",
+)
+arctan = _lift_inverse_angle(
+    "arctan", np.arctan, lambda v: 1 / (1 + v**2), lambda v, _: np.isfinite(v),
+    "Inverse tangent.",
+)
+sinh = _lift_angle(
+    "sinh", np.sinh, np.cosh, lambda v, _: np.isfinite(v), "Hyperbolic sine of an angle."
+)
+cosh = _lift_angle(
+    "cosh", np.cosh, np.sinh, lambda v, _: np.isfinite(v), "Hyperbolic cosine of an angle."
+)
+tanh = _lift_angle(
+    "tanh", np.tanh, lambda v: 1 / np.cosh(v) ** 2, lambda v, _: np.isfinite(v),
+    "Hyperbolic tangent of an angle."
+)
+sinh.__module__ = cosh.__module__ = tanh.__module__ = __name__
+sin.__module__ = cos.__module__ = tan.__module__ = __name__
+arcsin.__module__ = arccos.__module__ = arctan.__module__ = __name__
+
+
+exp = _lift("exp", np.exp, np.exp, lambda v, _: np.isfinite(v), "Exponential, e**value.")
+log = _lift("log", np.log, lambda v: 1 / v, lambda v, _: v > 0,
             "Natural logarithm; requires a positive value.")
-log10 = _lift("log10", np.log10, lambda v: 1 / (v * np.log(10)), lambda v, u: v > 0,
+log10 = _lift("log10", np.log10, lambda v: 1 / (v * np.log(10)), lambda v, _: v > 0,
               "Base-10 logarithm; requires a positive value.")
 sqrt = _lift("sqrt", np.sqrt, lambda v: 0.5 / np.sqrt(v), lambda v, u: v > 0 if u else v >= 0,
              "Square root; requires a positive value (zero is allowed without uncertainty).")

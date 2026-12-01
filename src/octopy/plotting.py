@@ -10,9 +10,18 @@ from matplotlib.figure import Figure
 from scipy.stats import norm, t
 
 from .electronics import gain_to_db
-from .fitting import Model, ModelFit, fit_model, fit_statistics
+from .fitting import (
+    Errors,
+    ModelFit,
+    ModelSpec,
+    PlotErrors,
+    PolynomialFit,
+    _data,
+    _errors,
+    fit_data,
+    fit_statistics,
+)
 from .measurement import unpack_measurements
-from .methods import Errors, PlotErrors, _data, _errors, polynomial_fit
 from .styling import PathLike, add_colorbar, finish_plot, get_cmap, style_axis
 
 Size = Tuple[float, float]
@@ -424,7 +433,7 @@ def scatter_with_fit(
     yerr: Optional[Errors] = None,
     xerr: Optional[PlotErrors] = None,
     use_errors: bool = True,
-    model: Optional[Model] = None,
+    model: ModelSpec = None,
     p0: Optional[Sequence[float]] = None,
     show_stats: bool = False,
     print_summary: bool = False,
@@ -509,14 +518,9 @@ def _scatter_fit(
         if xerr is None:
             _, xerr = unpack_measurements(x)
     x_values, y_values = _data(x, y)
-    if model is None:
-        fit = polynomial_fit(
-            x_values, y_values, degree, yerr, print_summary=print_summary
-        )
-    else:
-        fit = fit_model(
-            model, x_values, y_values, yerr, p0, print_summary=print_summary
-        )
+    fit = fit_data(
+        x_values, y_values, model, degree, yerr, p0, print_summary=print_summary
+    )
     plot_yerr = None if yerr is None else _plot_errors(yerr, x_values.size, "yerr")
     plot_xerr = None if xerr is None else _plot_errors(xerr, x_values.size, "xerr")
     if fit_range is None:
@@ -545,15 +549,15 @@ def _scatter_fit(
     else:
         ax.errorbar(x_values, y_values, yerr=plot_yerr, xerr=plot_xerr, fmt=marker, color=color,
                     label=label, capsize=3)
-    if model is not None:
-        fit_y, fit_label = fit.predict(fit_x), "fit"
-    else:
-        fit_y = np.polyval(fit.coefficients, fit_x)
-        if label_slope:
+    fit_y = fit.predict(fit_x)
+    if isinstance(fit, PolynomialFit):
+        if degree == 1 and label_slope:
             fit_label = f"fit (y = {fit.coefficients[-2]:.3g}x"
             fit_label += f" + {fit.coefficients[-1]:.3g})" if label_intercept else ")"
         else:
             fit_label = f"fit (degree {degree})"
+    else:
+        fit_label = f"fit ({model if isinstance(model, str) else 'model'})"
     if prediction_width is not None:
         ax.fill_between(fit_x, fit_y - prediction_width, fit_y + prediction_width,
                         color=fit_color, alpha=0.15,
@@ -624,7 +628,7 @@ def scatter_with_residuals(
     yerr: Optional[Errors] = None,
     xerr: Optional[PlotErrors] = None,
     use_errors: bool = True,
-    model: Optional[Model] = None,
+    model: ModelSpec = None,
     p0: Optional[Sequence[float]] = None,
     show_stats: bool = False,
     print_summary: bool = False,

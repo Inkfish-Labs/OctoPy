@@ -1,6 +1,7 @@
 from pathlib import Path
-from typing import Optional, Union
+from typing import Any, Mapping, Optional, Sequence, Union
 
+import matplotlib as mpl
 import seaborn as sns
 from matplotlib import font_manager
 from matplotlib import pyplot as plt
@@ -11,6 +12,8 @@ from matplotlib.colors import Colormap
 from matplotlib.figure import Figure
 
 PathLike = Union[str, Path]
+CmapLike = Union[str, Colormap]
+PaletteLike = Union[str, Sequence[Any]]
 
 _FONT_DIR = Path(__file__).parent / "fonts"  # bundled Noto Sans (SIL OFL 1.1)
 
@@ -47,11 +50,28 @@ _THEMES = {
 }
 
 
-def get_cmap(cmap: Optional[Union[str, Colormap]] = None) -> Colormap:
-    """Resolve a Seaborn/Matplotlib colormap name or object; ``None`` gives ``DEFAULT_CMAP``."""
+def get_cmap(cmap: Optional[CmapLike] = None) -> Colormap:
+    """Resolve a colormap, using Matplotlib's current global colormap by default."""
     if isinstance(cmap, Colormap):
         return cmap
-    return sns.color_palette(DEFAULT_CMAP if cmap is None else cmap, as_cmap=True)
+    name = plt.rcParams["image.cmap"] if cmap is None else cmap
+    try:
+        return mpl.colormaps.get_cmap(name)
+    except ValueError:
+        return sns.color_palette(name, as_cmap=True)
+
+
+def _set_global_cmap(cmap: Optional[CmapLike]) -> Colormap:
+    resolved = get_cmap(DEFAULT_CMAP if cmap is None else cmap)
+    try:
+        mpl.colormaps.get_cmap(resolved.name)
+    except ValueError:
+        try:
+            mpl.colormaps.register(resolved)
+        except ValueError as exc:
+            raise ValueError(f"could not register colormap {resolved.name!r}") from exc
+    plt.rcParams["image.cmap"] = resolved.name
+    return resolved
 
 
 def add_colorbar(
@@ -64,17 +84,36 @@ def add_colorbar(
     return cbar
 
 
-def apply_theme(font_family: str = "Noto Sans", *, preset: str = "notebook") -> None:
-    """Apply a named Seaborn/Matplotlib theme globally."""
+def apply_theme(
+    font_family: str = "Noto Sans",
+    *,
+    preset: str = "notebook",
+    cmap: Optional[CmapLike] = DEFAULT_CMAP,
+    palette: Optional[PaletteLike] = None,
+    rc: Optional[Mapping[str, Any]] = None,
+) -> None:
+    """
+    Apply a global Seaborn/Matplotlib theme.
+
+    ``cmap`` controls Matplotlib's default image colormap, ``palette`` controls
+    the axes colour cycle, and ``rc`` supplies additional Matplotlib settings.
+    Values in ``rc`` take precedence over the preset.
+    """
     if preset not in _THEMES:
         raise ValueError(f"preset must be one of: {', '.join(_THEMES)}")
     for font_file in _FONT_DIR.glob("*.ttf"):
         font_manager.fontManager.addfont(str(font_file))
     installed = {f.name for f in font_manager.fontManager.ttflist}
     families = [font_family] if font_family in installed else ["DejaVu Sans"]
+    theme_rc = {**_THEMES[preset], "font.family": families}
+    if rc is not None:
+        theme_rc.update(rc)
+    rc_cmap = theme_rc.pop("image.cmap", cmap)
+    resolved_cmap = _set_global_cmap(rc_cmap)
     sns.set_theme(
         style="whitegrid" if preset == "paper" else "darkgrid",
-        rc={**_THEMES[preset], "font.family": families},
+        palette=palette,
+        rc={**theme_rc, "image.cmap": resolved_cmap.name},
     )
 
 
@@ -90,20 +129,23 @@ def style_axis(
     if ylabel is not None:
         ax.set_ylabel(ylabel)
     if title is not None:
-        ax.set_title(title, fontdict={"fontsize": 14, "fontweight": "bold"})
+        ax.set_title(title, fontweight="bold")
 
 
 def quick_style(
     ax: Axes,
     *,
     preset: str = "paper",
+    cmap: Optional[CmapLike] = DEFAULT_CMAP,
+    palette: Optional[PaletteLike] = None,
+    rc: Optional[Mapping[str, Any]] = None,
     title: Optional[str] = None,
     xlabel: Optional[str] = None,
     ylabel: Optional[str] = None,
     legend: bool = True,
 ) -> Axes:
     """Apply a common theme and axis styling in one call."""
-    apply_theme(preset=preset)
+    apply_theme(preset=preset, cmap=cmap, palette=palette, rc=rc)
     style_axis(ax, title, xlabel, ylabel)
     if legend and ax.get_legend_handles_labels()[0]:
         ax.legend()

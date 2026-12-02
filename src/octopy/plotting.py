@@ -445,10 +445,11 @@ def scatter_with_fit(
 ) -> Figure:
     """Plot measurements and a fit (polynomial, or ``model`` when given).
 
-    Uncertainties carried by Measurement inputs are drawn as error bars and weight the fit
-    unless ``use_errors`` is False; explicit ``yerr``/``xerr`` always apply. x errors are
-    drawn but do not enter the fit. ``show_stats`` is the only option that displays
-    fitted parameters and statistics.
+    Uncertainties carried by Measurement inputs are drawn as error bars and enter the fit
+    unless ``use_errors`` is False; explicit ``yerr``/``xerr`` always apply. Symmetric x
+    errors participate in errors-in-variables fitting; asymmetric x errors are drawn
+    but do not enter the fit. ``show_stats`` is the only option that displays fitted
+    parameters and statistics.
     """
     fig, _ = _scatter_fit(
         x, y, degree, title, xlabel, ylabel, figsize, ax, yerr, xerr, use_errors, model, p0,
@@ -517,10 +518,13 @@ def _scatter_fit(
         if xerr is None:
             _, xerr = unpack_measurements(x)
     x_values, y_values = _data(x, y)
+    fit_xerr = xerr
+    if xerr is not None and np.asarray(xerr).ndim == 2:
+        fit_xerr = None
     fit = fit_data(
         Measurement(x_values, unit=_data_unit(x)),
         Measurement(y_values, unit=_data_unit(y)),
-        model, degree, yerr, p0, print_summary=print_summary,
+        model, degree, yerr, p0, xerr=fit_xerr, print_summary=print_summary,
     )
     plot_yerr = None if yerr is None else _plot_errors(yerr, x_values.size, "yerr")
     plot_xerr = None if xerr is None else _plot_errors(xerr, x_values.size, "xerr")

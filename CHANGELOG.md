@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.18.6
+
+### Added
+- Fixed default `fit_data()` dispatch passing polynomial arguments to
+  `york_fit()` and failing when no explicit uncertainties were supplied.
+
+## 1.18.5
+
+### Added
+- Added York regression for linear errors-in-variables fitting.
+- Added `Measurement.print_each()` to print scalar or array measurements one
+  value with uncertainty per line, using `to_string()` formatting options.
+
+### Changed
+- `fit_data()` now uses York regression for default linear fits when both x and
+  y uncertainties are available, including uncertainties inferred from
+  `Measurement` inputs. Otherwise it retains polynomial fitting.
+
+## 1.18.4
+
+### Changed
+- Updated `fitting` to infer errors properly from supplied `Measurement` objects.
+
 ## 1.18.3
 
 ### Changed

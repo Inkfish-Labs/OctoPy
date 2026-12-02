@@ -538,6 +538,33 @@ class Measurement:
             )
         return result
 
+    def print_each(
+        self,
+        format: Literal["auto", "raw", "scientific"] = "auto",
+        *,
+        decimals: Optional[int] = 3,
+        unit: Optional[Union[str, Unit]] = None,
+        prefix: Optional[str] = None,
+        uncertainty_digits: Optional[int] = None,
+        file: Any = None,
+    ) -> None:
+        """Print each value and its uncertainty on a separate line.
+
+        Arrays are traversed in row-major order. Formatting options match
+        :meth:`to_string`; an automatic prefix is chosen for each value.
+        """
+        for index in np.ndindex(self.value.shape):
+            item = Measurement(
+                self.value[index],
+                None if self.uncertainty is None else self.uncertainty[index],
+                unit=self.unit,
+                prefix=self.prefix,
+            )
+            print(item.to_string(
+                format, decimals=decimals, unit=unit, prefix=prefix,
+                uncertainty_digits=uncertainty_digits,
+            ), file=file)
+
     def set_unit(
         self, unit: Optional[Union[str, Unit]], prefix: Optional[str] = None
     ) -> None:

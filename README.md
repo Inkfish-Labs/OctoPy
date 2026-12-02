@@ -88,8 +88,8 @@ above.
 These functions accept equal-length, finite, one-dimensional data, including
 NumPy arrays and numeric pandas Series. `errorbar_plot` accepts scalar,
 per-point, or asymmetric errors: for asymmetric errors, pass a 2-by-N array
-of lower and upper error magnitudes. Fit `yerr` values must instead be
-positive scalars or per-point standard uncertainties.
+of lower and upper error magnitudes. Fit `xerr` and `yerr` values must instead
+be positive scalars or per-point standard uncertainties.
 
 For example, overlay two data series and adjust the axes before finishing:
 
@@ -114,10 +114,13 @@ show it and `plt.close(fig)` when you are finished with it.
 
 ### Fit results
 
-`fit_data` is the common fitting entry point. It selects a polynomial fit when
-no model is given, `linear_fit` semantics with `model="linear"`, or one of the
-built-in named models: `exponential_decay`, `exponential_rise`, `lorentzian`,
-`gaussian`, `power_law`, and `diode`. A custom callable can be supplied instead.
+`fit_data` is the common fitting entry point. When no model is given, it uses
+York regression for a linear fit when both x and y uncertainties are available,
+and polynomial fitting otherwise. Uncertainties are inferred from `Measurement`
+inputs unless explicitly supplied. It selects `linear_fit` semantics with
+`model="linear"`, York linear regression with `model="york"`, or one of the built-in named models:
+`exponential_decay`, `exponential_rise`, `lorentzian`, `gaussian`, `power_law`,
+and `diode`. A custom callable can be supplied instead.
 The plotting helpers use this same mechanism, so `model` and `degree` have the
 same meaning in `fit_data`, `scatter_with_fit`, and `scatter_with_residuals`.
 
@@ -151,13 +154,30 @@ gravity = 4 * np.pi**2 / fit.slope
 print(gravity.to_string(uncertainty_digits=2))  # (9.83 ± 0.23) m s⁻²
 ```
 
-Fits minimize squared residuals divided by `yerr**2`: use independent, positive
-one-standard-deviation uncertainties, not variances. Reduced chi-squared
+`york_fit` and `model="york"` use the iterative York algorithm for straight
+lines with uncertainties in both coordinates. Both `xerr` and `yerr` are
+required, either explicitly or through `Measurement` uncertainties.
+
+```python
+from octopy import york_fit
+
+fit = york_fit(
+    [0, 1, 2, 3],
+    [1.1, 2.9, 5.2, 6.8],
+    xerr=[0.1, 0.2, 0.1, 0.15],
+    yerr=[0.2, 0.1, 0.3, 0.2],
+)
+print(fit.slope, fit.intercept)
+```
+
+Fits use independent, positive one-standard-deviation uncertainties, not
+variances. Without `xerr`, fits minimize squared residuals divided by
+`yerr**2`. With symmetric `xerr`, they also minimize squared displacements in x
+divided by `xerr**2` using errors-in-variables fitting. Reduced chi-squared
 requires more measurements than fitted parameters; it and R² are `None` when
-undefined. Fits do not account for uncertainties in x, correlated errors, or
-systematic errors. Residual error bars display the supplied measurement
-uncertainties, not fitted-residual uncertainties. A good R² alone does not
-establish that a model is appropriate.
+undefined. Fits do not account for correlated or systematic errors. Residual
+error bars display the supplied measurement uncertainties, not fitted-residual
+uncertainties. A good R² alone does not establish that a model is appropriate.
 
 ```python
 from octopy import fit_data, polynomial_fit
@@ -432,9 +452,11 @@ forwarded to the fitting call and prints parameters and fit statistics.
 
 `errorbar_plot` automatically uses uncertainties on `Measurement` x and y
 values. `scatter_with_fit` and `scatter_with_residuals` draw x and y
-uncertainties and weight the fit by y uncertainties by default (pass
-`use_errors=False` to turn this off); `polynomial_fit` also weights by y
-uncertainties. Explicit `yerr` overrides inferred values. Ordinary numeric pandas Series work without a `Measurement`. A Series
+uncertainties and use them in the fit by default (pass `use_errors=False` to
+turn this off); fitting functions infer x and y uncertainties from `Measurement`
+inputs. Explicit `xerr` or `yerr` independently overrides its inferred value.
+Asymmetric x error bars are drawn but do not enter the fit. Ordinary numeric
+pandas Series work without a `Measurement`. A Series
 of scalar `Measurement` objects is also supported; its uncertainties must
 either all be supplied or all be absent. `line_plot` uses the values only.
 

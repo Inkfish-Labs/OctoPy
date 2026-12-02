@@ -28,6 +28,7 @@ from octopy import (  # noqa: E402
     scatter_with_residuals,
     time_constant,
     time_delay,
+    york_fit,
 )
 from octopy import measurement as m  # noqa: E402
 
@@ -73,6 +74,19 @@ class FitModelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             fit_model(exponential_decay, t, y.value).parameter("missing")
 
+    def test_model_fit_infers_x_and_y_measurement_errors(self):
+        def line(x, slope, intercept):
+            return slope * x + intercept
+
+        x = Measurement([0.0, 1.0, 2.0, 10.0], [0.01, 0.01, 0.01, 100.0])
+        y = Measurement([0.0, 1.0, 2.0, 3.0], 0.1)
+        inferred = fit_model(line, x, y, p0=[1, 0])
+        explicit = fit_model(line, x, y, xerr=0.01, p0=[1, 0])
+
+        self.assertAlmostEqual(inferred.parameter("slope").value, 1.0, places=4)
+        self.assertLess(explicit.parameter("slope").value, 0.5)
+        self.assertIsNotNone(inferred.chi_squared)
+
     def test_fit_data_dispatches_linear_polynomial_and_named_models(self):
         x = np.linspace(0, 4, 20)
         linear = fit_data(x, 2 * x + 1, model="linear")
@@ -90,6 +104,19 @@ class FitModelTests(unittest.TestCase):
             fit_data(x, x, model="not-a-fit")
         with self.assertRaisesRegex(ValueError, "degree=1"):
             fit_data(x, x, model="linear", degree=2)
+
+    def test_fit_data_infers_errors_for_default_dispatch(self):
+        x = Measurement([0.0, 1.0, 2.0, 3.0], 0.1)
+        y = Measurement([1.0, 3.1, 4.9, 7.1], 0.2)
+
+        inferred = fit_data(x, y)
+        explicit_york = york_fit(x, y)
+        np.testing.assert_allclose(inferred.coefficients, explicit_york.coefficients)
+
+        y_only = Measurement(y.value, y.uncertainty)
+        weighted = fit_data(x.value, y_only)
+        np.testing.assert_allclose(weighted.coefficients, [2.0, 1.0], atol=0.1)
+        self.assertIsNotNone(weighted.reduced_chi_squared)
 
 
 class ElectronicsTests(unittest.TestCase):

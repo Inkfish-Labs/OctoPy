@@ -16,6 +16,7 @@ from octopy import (  # noqa: E402
     contour_plot,
     errorbar_plot,
     finish_plot,
+    fit_data,
     get_cmap,
     heatmap_plot,
     histogram_plot,
@@ -28,6 +29,7 @@ from octopy import (  # noqa: E402
     scatter_with_fit,
     scatter_with_residuals,
     show_plot,
+    york_fit,
 )
 
 
@@ -325,6 +327,59 @@ class PlotTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "linear fit"):
             quadratic.slope
         self.assertIn("c0 =", quadratic.summary())
+
+    def test_fit_infers_and_overrides_measurement_x_errors(self):
+        x = Measurement([0.0, 1.0, 2.0, 10.0], [0.01, 0.01, 0.01, 100.0])
+        y = Measurement([0.0, 1.0, 2.0, 3.0], 0.1)
+
+        inferred = polynomial_fit(x, y)
+        explicit = polynomial_fit(x, y, xerr=0.01)
+
+        self.assertAlmostEqual(inferred.slope.value, 1.0, places=4)
+        self.assertLess(explicit.slope.value, inferred.slope.value)
+        self.assertIsNotNone(inferred.chi_squared)
+        self.assertGreater(inferred.reduced_chi_squared, 0)
+
+        with self.assertRaisesRegex(ValueError, "xerr must be positive"):
+            polynomial_fit(x, y, xerr=0)
+
+    def test_york_fit_accounts_for_errors_in_both_coordinates(self):
+        x = np.array([0.0, 1.0, 2.0, 3.0, 4.0])
+        y = np.array([1.0, 3.4, 4.8, 7.4, 8.8])
+        xerr = np.array([0.1, 0.8, 0.1, 0.2, 0.1])
+        yerr = np.array([0.2, 0.2, 0.3, 0.2, 0.2])
+
+        fit = york_fit(x, y, yerr, xerr=xerr)
+
+        self.assertAlmostEqual(fit.slope.value, 1.9773998610)
+        self.assertAlmostEqual(fit.intercept.value, 0.9990502060)
+        self.assertGreater(fit.slope.uncertainty, 0)
+        self.assertGreater(fit.chi_squared, 0)
+        self.assertEqual(fit.dof, 3)
+        np.testing.assert_allclose(
+            york_fit(x, y, yerr, xerr=xerr).predict(x),
+            fit.predict(x),
+        )
+        dispatched = fit_data(x, y, model="york", yerr=yerr, xerr=xerr)
+        np.testing.assert_allclose(dispatched.coefficients, fit.coefficients)
+
+    def test_york_fit_infers_measurement_errors_and_units(self):
+        x = Measurement([0, 1, 2, 3], 0.1, unit="s")
+        y = Measurement([2, 5, 8, 11], 0.2, unit="m")
+
+        fit = york_fit(x, y)
+
+        np.testing.assert_allclose(fit.coefficients.value, [3, 2], atol=1e-12)
+        self.assertEqual(fit.slope.unit.symbol, "m s⁻¹")
+        self.assertEqual(fit.intercept.unit.symbol, "m")
+        with self.assertRaisesRegex(ValueError, "missing xerr"):
+            york_fit([0, 1, 2], [1, 3, 5], yerr=0.1)
+        with self.assertRaisesRegex(ValueError, "missing yerr"):
+            york_fit([0, 1, 2], [1, 3, 5], xerr=0.1)
+        with self.assertRaisesRegex(ValueError, "missing xerr and yerr"):
+            york_fit([0, 1, 2], [1, 3, 5])
+        with self.assertRaisesRegex(ValueError, "tolerance"):
+            york_fit(x, y, tolerance=0)
 
     def test_plot_prints_fit_summary_on_request(self):
         with patch("builtins.print") as output:

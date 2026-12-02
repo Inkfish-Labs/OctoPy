@@ -24,6 +24,19 @@ from octopy.dimensions import metre
 
 
 class MeasurementTests(unittest.TestCase):
+    def test_print_each_formats_array_items_on_separate_lines(self):
+        measurement = Measurement([1200, 2400], [12, 24], unit="m")
+        output = StringIO()
+
+        measurement.print_each(
+            prefix="auto", uncertainty_digits=2, file=output
+        )
+
+        self.assertEqual(
+            output.getvalue(),
+            "(1.200 ± 0.012) km\n(2.400 ± 0.024) km\n",
+        )
+
     def test_estimate_and_samples_have_clear_factory_semantics(self):
         estimate = Measurement.from_estimate(
             10, 0.4, relative=0.1, granularity=0.2, unit="m"

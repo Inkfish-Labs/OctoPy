@@ -27,8 +27,9 @@ from .fitting import (
     lorentzian,
     polynomial_fit,
     power_law,
+    york_fit,
 )
-from .measurement import Measurement, arccos, arcsin, arctan, cos, sin, tan, cosh, sinh, tanh
+from .measurement import Measurement, arccos, arcsin, arctan, cos, cosh, sin, sinh, tan, tanh
 from .plotting import (
     annotate_fit,
     bode_plot,
@@ -56,7 +57,7 @@ from .symbols import print_symbols, search, symbols
 
 apply_theme()
 
-__version__ = "0.18.3"
+__version__ = "0.18.6"
 
 __all__ = [
     "add_colorbar",
@@ -117,4 +118,5 @@ __all__ = [
     "symbols",
     "tan",
     "tanh",
+    "york_fit",
 ]

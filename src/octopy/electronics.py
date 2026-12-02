@@ -144,13 +144,14 @@ def time_constant(
     *,
     kind: Literal["decay", "rise"] = "decay",
     yerr: Optional[Errors] = None,
+    xerr: Optional[Errors] = None,
     p0: Optional[Sequence[float]] = None,
 ) -> ModelFit:
     """Fit an RC exponential and return the :class:`ModelFit`; read ``fit.parameter("tau")``."""
     if kind not in ("decay", "rise"):
         raise ValueError("kind must be 'decay' or 'rise'")
     model = exponential_decay if kind == "decay" else exponential_rise
-    return fit_model(model, t, y, yerr, p0)
+    return fit_model(model, t, y, yerr, p0, xerr=xerr)
 
 
 def rise_time(
